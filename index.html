@@ -279,6 +279,9 @@ body[data-blay=grid] .side .pl .pv{text-align:left}
 .guide h3{margin-bottom:6px}
 .guide p,.guide li{font-size:15px}
 .gt{font-size:14px;margin:4px 0 8px}.gt td{text-align:left;white-space:normal;padding:5px 8px}.gt td:first-child{position:static;background:none;white-space:nowrap}
+/* customize tabs */
+.ptabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));width:100%;position:sticky;top:0;z-index:3;margin-top:4px;box-shadow:0 0 0 8px var(--panel)}
+.ptabs button{white-space:normal;line-height:1.15;font-weight:700}
 /* smart matching */
 .heard .rd{color:var(--ink2);font-size:13px;font-style:italic}
 .altfix{border:1px solid var(--line);background:var(--panel2);border-radius:8px;min-height:36px;padding:2px 10px;font-weight:700;font-size:14px}
@@ -371,15 +374,14 @@ function setPref(k,v,redraw=true){
  S.settings.prefs={...prefs(),[k]:v};applyPrefs();touch('settings');
  if(redraw&&prefsOpen){const ov=$('#ov'),y=ov.scrollTop;renderPrefs();ov.scrollTop=y}
 }
-let prefsOpen=false;
+let prefsOpen=false,prefsTab='style';
 function renderPrefs(){
  const p=prefs();prefsOpen=true;
  const seg=(k,opts)=>`<div class="seg">${opts.map(([v,l])=>`<button class="${p[k]===v?'on':''}" data-act="pref" data-k="${k}" data-v="${v}">${l}</button>`).join('')}</div>`;
  const sw=(k,label)=>`<div><span class="flabel">${label}</span><div class="sw">${SWATCH.map(c=>`<button style="background:${c}" class="${p[k]===c?'on':''}" data-act="pref" data-k="${k}" data-v="${c}" aria-label="Color ${c}"></button>`).join('')}
   <input type="color" data-pref-color="${k}" value="${isHex(p[k])?p[k]:(k==='usColor'?'#a86d00':'#6a34d6')}" aria-label="Custom ${label}" title="Pick any color"><button class="btn sm" style="width:auto;border-radius:8px" data-act="pref" data-k="${k}" data-v="">Default</button></div></div>`;
- openModal(`<h2>Customize</h2><p class="small muted">Changes show instantly and are saved with your games.</p>
- <div class="pf">
-  <div><h3>Theme</h3>${seg('theme',[['auto','Match device'],['light','Light'],['dark','Dark']])}
+ const tabs=[['style','Layout & style'],['voice','Voice'],['smart','Smart matching']];
+ const body={style:`  <div><h3>Theme</h3>${seg('theme',[['auto','Match device'],['light','Light'],['dark','Dark']])}
    <label class="chk" style="margin-top:6px"><input type="checkbox" data-pref-bool="hc" ${p.hc?'checked':''}> High contrast (bolder borders and text)</label></div>
   <div><h3>Team colors</h3><div style="display:grid;gap:10px">${sw('usColor','Your team')}${sw('oppColor','Opponent')}</div></div>
   <div><h3>Positive / negative colors</h3>${seg('pn',[['gr','Green / Red'],['bo','Blue / Orange']])}<p class="hint">Blue / Orange is easier to tell apart for color-blind users.</p></div>
@@ -391,21 +393,25 @@ function renderPrefs(){
   <div><h3>Show on buttons</h3>
    <label class="chk"><input type="checkbox" data-pref-bool="counts" ${p.counts?'checked':''}> Stat counts on stat buttons</label>
    <label class="chk"><input type="checkbox" data-pref-bool="pv" ${p.pv?'checked':''}> Points under each player’s name</label></div>
- <div><h3>Smart matching</h3>
+`,
+ voice:` <div><h3>Voice engine</h3>${seg('voiceEngine',[['auto','Browser / Claude voice'],['local','On-device AI']])}
+  <p class="hint">Browser voice works best — fastest and most accurate when you have internet. On-device AI (OpenAI’s Whisper) works with no internet and keeps audio on the device, but takes a few seconds to process each command.</p>
+  <div style="margin-top:10px"><span class="flabel">Microphone</span>${seg('listenMode',[['hands','Tap to start / stop'],['hold','Push to talk (hold)']])}</div>
+  <p class="hint"><b>Tap to start / stop</b> keeps listening until you tap again — logging each phrase when you pause. <b>Push to talk</b> only listens while you hold the mic and logs when you let go, so crowd noise between commands is ignored — best in a loud gym. Works with both voice options.</p>
+  ${p.voiceEngine==='local'?`<div style="margin-top:10px"><span class="flabel">On-device AI model</span>${seg('localModel',[['tiny','Fast (~40 MB)'],['base','More accurate (~80 MB)']])}</div>
+  <div class="row" style="margin-top:8px"><button class="btn" data-act="ai-dl">Download model now</button><span class="small muted" id="ai-dl">${esc(localStatus())}</span></div>
+  <p class="hint">Download on Wi-Fi before the game. It stays saved in this browser.</p>`:''}</div>`,
+ smart:` <div><h3>Smart matching</h3>
   <label class="chk"><input type="checkbox" data-pref-bool="smart" ${p.smart?'checked':''}> Fix likely mishearings — try other readings of what was heard and keep the one that fits your roster and stats</label>
   <div style="padding-left:32px;${p.smart?'':'opacity:.5'}">
    <label class="chk"><input type="checkbox" data-pref-bool="smartSplit" ${p.smartSplit?'checked':''} ${p.smart?'':'disabled'}> Split merged numbers — “22 pointer” → #2, 2-pointer</label>
    <label class="chk"><input type="checkbox" data-pref-bool="smartSound" ${p.smartSound?'checked':''} ${p.smart?'':'disabled'}> Sound-alike words — “to/too” → 2, “for” → 4, “is” → us, “bored” → board</label>
    <label class="chk"><input type="checkbox" data-pref-bool="smartFix" ${p.smartFix?'checked':''} ${p.smart?'':'disabled'}> Offer a one-tap fix when it’s unsure</label></div>
   <p class="hint">When it changes something, the heard list shows “read as …” so you can compare with it on and off. Applies to voice and typed commands.</p></div>
- <div><h3>Voice</h3>${seg('voiceEngine',[['auto','Browser / Claude voice'],['local','On-device AI']])}
-  <p class="hint">Browser voice works best — fastest and most accurate when you have internet. On-device AI (OpenAI’s Whisper) works with no internet and keeps audio on the device, but takes a few seconds to process each command.</p>
-  <div style="margin-top:10px"><span class="flabel">Microphone</span>${seg('listenMode',[['hands','Tap to start / stop'],['hold','Push to talk (hold)']])}</div>
-  <p class="hint"><b>Tap to start / stop</b> keeps listening until you tap again — logging each phrase when you pause. <b>Push to talk</b> only listens while you hold the mic and logs when you let go, so crowd noise between commands is ignored — best in a loud gym. Works with both voice options.</p>
-  ${p.voiceEngine==='local'?`<div style="margin-top:10px">${seg('localModel',[['tiny','Fast (~40 MB)'],['base','More accurate (~80 MB)']])}</div>
-  <div class="row" style="margin-top:8px"><button class="btn" data-act="ai-dl">Download model now</button><span class="small muted" id="ai-dl">${esc(localStatus())}</span></div>
-  <p class="hint">Download on Wi-Fi before the game. It stays saved in this browser.</p>`:''}</div>
- </div>
+`}[prefsTab]||'';
+ openModal(`<h2>Customize</h2><p class="small muted">Changes show instantly and are saved with your games.</p>
+ <div class="seg ptabs" role="tablist">${tabs.map(([k,l])=>`<button role="tab" aria-selected="${prefsTab===k}" class="${prefsTab===k?'on':''}" data-act="pref-tab" data-v="${k}">${l}</button>`).join('')}</div>
+ <div class="pf">${body}</div>
  <div class="md-foot"><button class="btn ghost" data-act="pref-reset">Reset to defaults</button><button class="btn primary" data-act="close">Done</button></div>`,true);
 }
 
@@ -934,18 +940,19 @@ function openGuide(sec){const g=G();const stats=g?g.stats:prefs()&&S.settings.st
   <li><b>Stats &amp; charts:</b> <b>Log</b> (default) lists every entry — tap ↶ on any line to remove it. <b>Chart</b> shows each player’s negatives left and positives right. <b>Table</b> has every stat count and team totals. Switch teams at the top.</li></ul></section>
  <section id="g-voice"><h3>Voice &amp; commands</h3>
   <p>Say or type <b>team, player, stat</b>. Each part is optional once it’s selected, so after “us 23” you can keep saying stats.</p>
-  <ul><li><code>us, 23, steal</code> — your team, #23, steal</li><li><code>them number 4 three pointer</code> — opponent #4</li><li><code>Smith rebound</code> — by first or last name</li><li><code>23 assist 5 bucket</code> — two stats in one breath</li><li><code>undo</code> — removes the last entry</li></ul>
+  <ul><li><code>us, number 23, steal</code> — your team, #23, steal</li><li><code>them number 4 three pointer</code> — opponent #4</li><li><code>Smith rebound</code> — by first or last name</li><li><code>23 assist 5 bucket</code> — two stats in one breath</li><li><code>undo</code> — removes the last entry</li></ul>
   <p><b>Teams:</b> “us / we / our” or your team’s name · “them / they / opponent” or theirs. A number that isn’t on the selected team is looked up on the other one.</p>
+  <p><b>Players:</b> referring to players by number works best — say it as <b>“number &lt;jersey&gt;”</b>, like “number 23”. The word “number” keeps the jersey from blending into the words around it. Plain numbers (“23”) and names (first or last, like “Peterson”) also work, but names are easier to mishear.</p>
   <p><b>How it finds the stat:</b> it matches the stat’s name or any of its voice words, and the longest match wins — so “missed free throw” beats “free throw”. Plurals and small misspellings are fine.</p>
   <p><b>Smart matching</b> (Customize) tries other readings of what was heard and keeps the one that fits your roster: “22 pointer” → #2, 2-pointer; “to” → 2; “is” → us; “bored” → board. When it changes something you’ll see “read as …”.</p>
-  <p><b>Tips:</b> numbers are more reliable than names · use stat words that don’t sound like numbers (“bucket”, “layup”, “trey”) · say “number” before a jersey to separate it · a headset mic helps a lot in a loud gym.</p>
+  <p><b>Tips:</b> use stat words that don’t sound like numbers (“bucket”, “layup”, “trey”) · a headset mic helps a lot in a loud gym.</p>
   <p><b>Stat words in this ${g?'game':'set'}</b> (change them in Edit stats):</p>
   <table class="gt"><tbody>${(stats||[]).map(st=>`<tr><td><b>${esc(st.label)}</b></td><td>${esc(st.words||'—')}</td></tr>`).join('')}</tbody></table>
   ${g?`<h3 style="margin-top:14px">Voice check</h3><p class="small" id="vdiag" style="background:var(--panel2);padding:8px 10px;border-radius:8px">Engine in use: <b>${{claude:'Claude dictation',web:'Browser speech recognition',local:'On-device AI (Whisper '+prefs().localModel+')',null:'None'}[engine()]}</b><br>Claude dictation: ${esc(dictState)}<br>Browser speech recognition: ${SR?'present':'not in this browser'}<br>Last voice error: ${esc(lastVErr)}<br>Browser: ${esc(navigator.userAgent.match(/(Edg|Chrome|Firefox|Safari|Claude)\/[\d.]+/g)?.join(' ')||navigator.userAgent.slice(0,80))}</p>`:''}</section>
  <section id="g-stats"><h3>Stats &amp; points</h3>
   <p>Every stat has a <b>name</b>, a <b>point value</b>, a <b>positive or negative</b> setting, optional <b>scoreboard points</b> (0–3) and optional <b>voice words</b>. Positive stats add their points to the player’s total and negative stats subtract them. Scoreboard points are separate: they only drive the game score at the top.</p>
   <p><b>To edit:</b> ☰ Menu → <b>Edit stats</b> (or the Review step of New game). Rename a stat, change its points, flip Positive/Negative, set Scoreboard points, add voice words, reorder with ▲▼, delete with ×, or <b>+ Add stat</b>. <b>Reset to defaults</b> brings back the original list. Changes apply to the current game — past entries recalculate — and become the default for new games.</p></section>
- <section id="g-settings"><h3>Settings &amp; layout</h3><p>Open <b>Customize</b> from ☰ Menu or the home screen. Changes show instantly.</p>
+ <section id="g-settings"><h3>Settings &amp; layout</h3><p>Open <b>Customize</b> from ☰ Menu or the home screen. It has three tabs — <b>Layout &amp; style</b>, <b>Voice</b> and <b>Smart matching</b> — and changes show instantly.</p>
   <ul><li><b>Theme</b> — match device, light or dark, plus high contrast.</li>
   <li><b>Team colors</b> — presets or any color for each team. <b>Positive/negative colors</b> — green/red or color-blind-friendly blue/orange.</li>
   <li><b>Buttons layout</b> — <b>Player list + buttons</b> puts players in a scrolling column on the left with stats beside it; <b>Players above buttons</b> shows players as tiles over a wider stat grid.</li>
@@ -1135,6 +1142,7 @@ document.addEventListener('click',async ev=>{
  case 'to-home':closeModal();go('home');break;
  case 'prefs':renderPrefs();break;
  case 'pref':setPref(b.dataset.k,b.dataset.v);break;
+ case 'pref-tab':prefsTab=b.dataset.v;renderPrefs();$('#ov').scrollTop=0;break;
  case 'pref-reset':S.settings.prefs={...DEF_PREFS};applyPrefs();touch('settings');renderPrefs();break;
  case 'menu':openMenu();break;
  case 'export-menu':openExport();break;
