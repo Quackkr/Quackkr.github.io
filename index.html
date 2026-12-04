@@ -609,6 +609,7 @@ function renderSel(){const g=G(),el=$('#vsel');if(!el)return;const p=findP(g,g.u
  const u=$('#undo-v');if(u)u.disabled=!g.events.length}
 function openMenu(){openModal(`<h2>Game menu</h2><div class="menu">
  <button class="btn" data-act="save">Save game</button>
+ <button class="btn" data-act="export-menu">⤓ Export spreadsheet</button>
  <button class="btn" data-act="edit-stats">✎ Edit stats</button>
  <button class="btn" data-act="prefs">${SLIDERS} Customize</button>
  <button class="btn" data-act="home">‹ Save &amp; back to games</button>
@@ -745,6 +746,81 @@ function saveEditor(){
  if(view==='game'){touch(curId);closeModal();renderGameParts();toast('Stats updated')}else{closeModal();renderSetup()}
 }
 
+/* ───────── spreadsheet export (no library; works offline) ───────── */
+function exportSheets(g){
+ const sc=scores(g),N=x=>r1(x);
+ const teamRow=s=>{const tl=tally(g,s);const v=Object.values(tl);return [g[s].name,sc[s],N(v.reduce((a,x)=>a+x.net,0)),N(v.reduce((a,x)=>a+x.pos,0)),N(v.reduce((a,x)=>a+x.neg,0)),g.events.filter(e=>e.t===s).length]};
+ const summary={name:'Summary',bold:[7],rows:[['Game',g.us.name+' vs '+g.opp.name],['Date',fmtDate(g.date)],['Location',locText(g)],['Format',g.fmt==='q'?'4 quarters':'2 halves'],['Tags',g.tags.join(', ')],['Status',g.status==='final'?'Final':'In progress'],[],
+  ['Team','Score','Team net','Positive','Negative','Entries'],teamRow('us'),teamRow('opp')]};
+ const box={name:'Box score',bold:[0],rows:[['Team','#','Player','Net','Positive','Negative',...g.stats.map(s=>s.label)]]};
+ for(const s of ['us','opp']){
+  const tl=tally(g,s),rows=g[s].roster.map(p=>({p,...tl[p.id]})).sort((a,b)=>b.net-a.net);
+  rows.forEach(r=>box.rows.push([g[s].name,String(r.p.num??''),r.p.name,N(r.net),N(r.pos),N(r.neg),...g.stats.map(st=>r.c[st.id]||0)]));
+  box.bold.push(box.rows.length);
+  box.rows.push([g[s].name,'','Team total',N(rows.reduce((a,r)=>a+r.net,0)),N(rows.reduce((a,r)=>a+r.pos,0)),N(rows.reduce((a,r)=>a+r.neg,0)),...g.stats.map(st=>rows.reduce((a,r)=>a+(r.c[st.id]||0),0))]);
+  if(s==='us')box.rows.push([]);
+ }
+ const log={name:'Play log',bold:[0],rows:[['#','Period','Time','Team','Jersey','Player','Stat','Points','Scoreboard pts']]};
+ g.events.forEach((e,i)=>{const p=findP(g,e.t,e.p),inf=evInfo(g,e);log.rows.push([i+1,e.per,new Date(e.ts).toLocaleTimeString([],{hour:'numeric',minute:'2-digit',second:'2-digit'}),g[e.t].name,p?String(p.num??''):'',p?p.name:'?',inf.label,inf.v,inf.sc])});
+ return [summary,box,log];
+}
+const xmlEsc=s=>esc(String(s).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g,''));
+const CRCT=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
+function crc32(u){let c=0xFFFFFFFF;for(let i=0;i<u.length;i++)c=CRCT[(c^u[i])&255]^(c>>>8);return (c^0xFFFFFFFF)>>>0}
+function zipBlob(files,type){
+ const enc=new TextEncoder(),parts=[],cd=[];let off=0;
+ for(const f of files){const nm=enc.encode(f.name),d=enc.encode(f.data),crc=crc32(d);
+  const h=new DataView(new ArrayBuffer(30));h.setUint32(0,0x04034b50,true);h.setUint16(4,20,true);h.setUint16(6,0x0800,true);h.setUint16(12,0x21,true);h.setUint32(14,crc,true);h.setUint32(18,d.length,true);h.setUint32(22,d.length,true);h.setUint16(26,nm.length,true);
+  parts.push(new Uint8Array(h.buffer),nm,d);
+  const c=new DataView(new ArrayBuffer(46));c.setUint32(0,0x02014b50,true);c.setUint16(4,20,true);c.setUint16(6,20,true);c.setUint16(8,0x0800,true);c.setUint16(14,0x21,true);c.setUint32(16,crc,true);c.setUint32(20,d.length,true);c.setUint32(24,d.length,true);c.setUint16(28,nm.length,true);c.setUint32(42,off,true);
+  cd.push(new Uint8Array(c.buffer),nm);off+=30+nm.length+d.length}
+ const size=cd.reduce((a,b)=>a+b.length,0),e=new DataView(new ArrayBuffer(22));
+ e.setUint32(0,0x06054b50,true);e.setUint16(8,files.length,true);e.setUint16(10,files.length,true);e.setUint32(12,size,true);e.setUint32(16,off,true);
+ return new Blob([...parts,...cd,new Uint8Array(e.buffer)],{type});
+}
+const colL=i=>{let s='';i++;while(i){const m=(i-1)%26;s=String.fromCharCode(65+m)+s;i=(i-m-1)/26}return s};
+function xlsxBlob(sheets){
+ const X='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n',M='http://schemas.openxmlformats.org/spreadsheetml/2006/main',R='http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+ const sheetXml=sh=>{const w=[];sh.rows.forEach(r=>r.forEach((v,i)=>{w[i]=Math.min(40,Math.max(w[i]||8,String(v??'').length+2))}));
+  return X+`<worksheet xmlns="${M}"><cols>${w.map((x,i)=>`<col min="${i+1}" max="${i+1}" width="${x}" customWidth="1"/>`).join('')}</cols><sheetData>${sh.rows.map((r,ri)=>`<row r="${ri+1}">${r.map((v,ci)=>{if(v===''||v==null)return '';const ref=colL(ci)+(ri+1),st=sh.bold.includes(ri)?' s="1"':'';
+   return typeof v==='number'?`<c r="${ref}"${st}><v>${v}</v></c>`:`<c r="${ref}" t="inlineStr"${st}><is><t xml:space="preserve">${xmlEsc(v)}</t></is></c>`}).join('')}</row>`).join('')}</sheetData></worksheet>`};
+ const files=[
+  {name:'[Content_Types].xml',data:X+`<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${sheets.map((s,i)=>`<Override PartName="/xl/worksheets/sheet${i+1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}</Types>`},
+  {name:'_rels/.rels',data:X+`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${R}/officeDocument" Target="xl/workbook.xml"/></Relationships>`},
+  {name:'xl/workbook.xml',data:X+`<workbook xmlns="${M}" xmlns:r="${R}"><sheets>${sheets.map((s,i)=>`<sheet name="${xmlEsc(s.name)}" sheetId="${i+1}" r:id="rId${i+1}"/>`).join('')}</sheets></workbook>`},
+  {name:'xl/_rels/workbook.xml.rels',data:X+`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheets.map((s,i)=>`<Relationship Id="rId${i+1}" Type="${R}/worksheet" Target="worksheets/sheet${i+1}.xml"/>`).join('')}<Relationship Id="rId${sheets.length+1}" Type="${R}/styles" Target="styles.xml"/></Relationships>`},
+  {name:'xl/styles.xml',data:X+`<styleSheet xmlns="${M}"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`},
+  ...sheets.map((s,i)=>({name:`xl/worksheets/sheet${i+1}.xml`,data:sheetXml(s)}))];
+ return zipBlob(files,'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+}
+function odsBlob(sheets){
+ const cell=(v,b)=>v===''||v==null?'<table:table-cell/>':typeof v==='number'?`<table:table-cell${b} office:value-type="float" office:value="${v}"><text:p>${v}</text:p></table:table-cell>`:`<table:table-cell${b} office:value-type="string"><text:p>${xmlEsc(v)}</text:p></table:table-cell>`;
+ const content=`<?xml version="1.0" encoding="UTF-8"?>\n<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" office:version="1.2"><office:automatic-styles><style:style style:name="b" style:family="table-cell"><style:text-properties fo:font-weight="bold"/></style:style></office:automatic-styles><office:body><office:spreadsheet>${sheets.map(sh=>`<table:table table:name="${xmlEsc(sh.name)}">${sh.rows.map((r,ri)=>`<table:table-row>${r.length?r.map(v=>cell(v,sh.bold.includes(ri)?' table:style-name="b"':'')).join(''):'<table:table-cell/>'}</table:table-row>`).join('')}</table:table>`).join('')}</office:spreadsheet></office:body></office:document-content>`;
+ return zipBlob([{name:'mimetype',data:'application/vnd.oasis.opendocument.spreadsheet'},
+  {name:'META-INF/manifest.xml',data:`<?xml version="1.0" encoding="UTF-8"?>\n<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" manifest:version="1.2"><manifest:file-entry manifest:full-path="/" manifest:version="1.2" manifest:media-type="application/vnd.oasis.opendocument.spreadsheet"/><manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/></manifest:manifest>`},
+  {name:'content.xml',data:content}],'application/vnd.oasis.opendocument.spreadsheet');
+}
+function csvBlob(sheet){
+ const f=v=>{if(v==null)return '';if(typeof v==='number')return String(v);let s=String(v);if(/^[=+\-@\t\r]/.test(s))s="'"+s;return /[",\n\r]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s};
+ return new Blob(['﻿'+sheet.rows.map(r=>r.map(f).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'});
+}
+function download(name,blob){const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000)}
+function exportGame(kind){
+ const g=G(),sheets=exportSheets(g),base=(g.date+' '+g.us.name+' vs '+g.opp.name).replace(/[\\/:*?"<>|]+/g,'').replace(/\s+/g,' ').trim()||'game';
+ if(kind==='xlsx')download(base+'.xlsx',xlsxBlob(sheets));
+ else if(kind==='ods')download(base+'.ods',odsBlob(sheets));
+ else if(kind==='csv-box')download(base+' - box score.csv',csvBlob(sheets[1]));
+ else download(base+' - play log.csv',csvBlob(sheets[2]));
+ closeModal();toast('Export started — check your downloads');
+}
+function openExport(){openModal(`<h2>Export spreadsheet</h2><p class="small muted">Includes every player’s points and stat counts, team totals, and the full play log.</p><div class="menu">
+ <button class="btn" data-act="export" data-v="xlsx"><b>Excel (.xlsx)</b>&nbsp;— Summary, Box score and Play log sheets</button>
+ <button class="btn" data-act="export" data-v="ods"><b>OpenDocument (.ods)</b>&nbsp;— LibreOffice, Numbers, Google Sheets</button>
+ <button class="btn" data-act="export" data-v="csv-box"><b>CSV</b>&nbsp;— box score only</button>
+ <button class="btn" data-act="export" data-v="csv-log"><b>CSV</b>&nbsp;— play log only</button></div>
+ ${window.claude?'<p class="small" style="color:var(--neg)">Downloads are blocked when this runs inside Claude — export from your GitHub Pages or HTML-file version.</p>':''}
+ <div class="md-foot"><button class="btn" data-act="close">Cancel</button></div>`)}
+
 /* score adjust, quick add, end */
 function openAdj(side){const g=G();openModal(`<h2>Adjust ${esc(g[side].name)} score</h2><p class="small muted">Use this for points you didn’t log as a stat. Current manual adjustment: <b id="adjv">${fmtN(g[side].adj||0)||'0'}</b></p>
  <div class="adj">${[-1,1,2,3].map(n=>`<button class="btn" data-act="adj-by" data-side="${side}" data-n="${n}">${n>0?'+':'−'}${Math.abs(n)}</button>`).join('')}<button class="btn ghost" data-act="adj-by" data-side="${side}" data-n="reset">Reset</button></div>
@@ -829,6 +905,8 @@ document.addEventListener('click',async ev=>{
  case 'pref':setPref(b.dataset.k,b.dataset.v);break;
  case 'pref-reset':S.settings.prefs={...DEF_PREFS};applyPrefs();touch('settings');renderPrefs();break;
  case 'menu':openMenu();break;
+ case 'export-menu':openExport();break;
+ case 'export':try{exportGame(b.dataset.v)}catch(e){toast('Export failed: '+((e&&e.message)||e))}break;
  case 'gtab':gameTab=b.dataset.v;$('#pane-score').hidden=gameTab!=='score';$('#pane-stats').hidden=gameTab!=='stats';document.querySelectorAll('.gtabs button').forEach(x=>x.classList.toggle('on',x.dataset.v===gameTab));if(gameTab==='stats')renderResults();window.scrollTo(0,0);break;
  case 'mode':setPref('mode',b.dataset.v,false);$('#mode-voice').hidden=b.dataset.v!=='voice';$('#mode-buttons').hidden=b.dataset.v!=='buttons';document.querySelectorAll('.modesw button').forEach(x=>x.classList.toggle('on',x.dataset.v===b.dataset.v));break;
  case 'mic':toggleMic();break;
