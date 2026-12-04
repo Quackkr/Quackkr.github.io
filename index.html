@@ -254,6 +254,9 @@ body[data-blay=grid] .side .pl .no{grid-row:1/3;font-size:24px;min-width:0}
 body[data-blay=grid] .side .pl .pv{text-align:left}
 @media(max-width:600px){.bgrid{grid-template-columns:118px minmax(0,1fr);gap:8px}.side .pl{padding:4px 7px}.side .pl .pn{font-size:14px}.side .pl .pv{display:none}.side .tsw{font-size:16px;padding:0 6px}.bgrid .sbtn{padding:8px 9px}.bgrid .sbtn .sl{font-size:16px}}
 @media(max-width:600px){body[data-blay=grid]:not(.nopv) .side .pl .pv{display:block}body[data-blay=grid] .side .pl .pn{font-size:15px}body[data-blay=grid] .side .tsw{font-size:17px}}
+/* shared team bar */
+.teambar{margin-bottom:12px}
+.teambar .tsw{min-height:56px}
 /* smart matching */
 .heard .rd{color:var(--ink2);font-size:13px;font-style:italic}
 .altfix{border:1px solid var(--line);background:var(--panel2);border-radius:8px;min-height:36px;padding:2px 10px;font-weight:700;font-size:14px}
@@ -636,6 +639,7 @@ function renderGame(){
   <form class="cmd" id="cmd-f"><input id="cmd" placeholder="Type or dictate, e.g. “us 23 steal”" autocomplete="off" aria-label="Command"><button class="btn primary">Log</button></form>
   <div class="cmdopt"><label class="chk small"><input type="checkbox" data-pref-bool="autoLog" ${prefs().autoLog?'checked':''}> Auto-log when I pause typing or dictating</label><button class="link small" data-act="voice-help">Command help</button></div>
   <div class="modesw" role="tablist"><button class="${mode==='voice'?'on':''}" data-act="mode" data-v="voice">${MIC} Voice</button><button class="${mode==='buttons'?'on':''}" data-act="mode" data-v="buttons">▦ Buttons</button></div>
+ <div class="teamsw teambar" id="teambar"></div>
   <section id="mode-voice" ${mode==='voice'?'':'hidden'}>
    <div class="vbig">
     <button class="mic" id="mic" data-act="mic">${MIC}<span id="mic-l">Start voice</span></button>
@@ -651,7 +655,9 @@ function renderGame(){
  const hdr=$('.sb');if(window.ResizeObserver){const headerObs=new ResizeObserver(()=>document.documentElement.style.setProperty('--sbh',hdr.offsetHeight+'px'));headerObs.observe(hdr)}
  renderGameParts();renderHeard();updateMic();
 }
-function renderGameParts(){renderScore();renderEntry();renderSel();if(gameTab==='stats')renderResults()}
+function renderTeamBar(){const g=G(),el=$('#teambar');if(!el)return;const t=g.ui.team;
+ el.innerHTML=`<button class="tsw t-us ${t==='us'?'on':''}" data-act="team" data-side="us" aria-pressed="${t==='us'}">${esc(g.us.name)}</button><button class="tsw t-opp ${t==='opp'?'on':''}" data-act="team" data-side="opp" aria-pressed="${t==='opp'}">${esc(g.opp.name)}</button>`}
+function renderGameParts(){renderScore();renderTeamBar();renderEntry();renderSel();if(gameTab==='stats')renderResults()}
 function renderSel(){const g=G(),el=$('#vsel');if(!el)return;const p=findP(g,g.ui.team,g.ui.player);
  el.className='vsel t-'+g.ui.team;el.innerHTML=`Now on: <b>${esc(g[g.ui.team].name)}</b>${p?` · <b>${esc(pName(p))}</b>`:' · <span class="muted">no player yet — say a number or name</span>'}`;
  const u=$('#undo-v');if(u)u.disabled=!g.events.length}
@@ -675,7 +681,6 @@ function renderEntry(){
  const pos=g.stats.filter(s=>!s.neg),neg=g.stats.filter(s=>s.neg);
  $('#entry').innerHTML=`<div class="sa-head t-${team}"><span>${p?`Logging for <b>${esc(pName(p))}</b>`:'<span class="muted">Pick a player, then tap a stat</span>'}</span><button class="undo-bar" data-act="undo-last" ${g.events.length?'':'disabled'}>↶ Undo</button></div>
  <div class="bgrid"><aside class="side">
- <div class="teamsw"><button class="tsw t-us ${team==='us'?'on':''}" data-act="team" data-side="us">${esc(g.us.name)}</button><button class="tsw t-opp ${team==='opp'?'on':''}" data-act="team" data-side="opp">${esc(g.opp.name)}</button></div>
  <div class="players t-${team}">${side.roster.map(r=>`<button class="pl ${p&&r.id===p.id?'on':''}" data-act="player" data-id="${esc(r.id)}"><span class="no">${esc(r.num)}</span><span class="pn">${esc(r.name)}</span><span class="pv">${fmtN(tl[r.id]?tl[r.id].net:0)}</span></button>`).join('')}<button class="pl add" data-act="quick-add">+ Player</button></div></aside>
  <div class="t-${team} ${p?'':'idle'}">
  ${pos.length?`<div class="glabel">Positive</div><div class="sgrid">${pos.map(btn).join('')}</div>`:''}
@@ -1033,7 +1038,7 @@ document.addEventListener('click',async ev=>{
  case 'ed-save':saveEditor();break;
  /* game */
  case 'period':g.period=b.dataset.p;touch(g.id);renderScore();break;
- case 'team':g.ui.team=b.dataset.side;g.ui.player=null;resTeam=b.dataset.side;touch(g.id);renderEntry();renderResults();break;
+ case 'team':g.ui.team=b.dataset.side;g.ui.player=null;resTeam=b.dataset.side;touch(g.id);renderGameParts();break;
  case 'player':g.ui.player=b.dataset.id;touch(g.id);renderEntry();break;
  case 'stat':{const p=findP(g,g.ui.team,g.ui.player);if(!p){toast('Pick a player first');break}
   const e=logStat(g.ui.team,p.id,b.dataset.id);renderGameParts();
