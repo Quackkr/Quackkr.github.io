@@ -748,21 +748,14 @@ function saveEditor(){
 
 /* ───────── spreadsheet export (no library; works offline) ───────── */
 function exportSheets(g){
- const sc=scores(g),N=x=>r1(x);
- const teamRow=s=>{const tl=tally(g,s);const v=Object.values(tl);return [g[s].name,sc[s],N(v.reduce((a,x)=>a+x.net,0)),N(v.reduce((a,x)=>a+x.pos,0)),N(v.reduce((a,x)=>a+x.neg,0)),g.events.filter(e=>e.t===s).length]};
- const summary={name:'Summary',bold:[7],rows:[['Game',g.us.name+' vs '+g.opp.name],['Date',fmtDate(g.date)],['Location',locText(g)],['Format',g.fmt==='q'?'4 quarters':'2 halves'],['Tags',g.tags.join(', ')],['Status',g.status==='final'?'Final':'In progress'],[],
-  ['Team','Score','Team net','Positive','Negative','Entries'],teamRow('us'),teamRow('opp')]};
- const box={name:'Box score',bold:[0],rows:[['Team','#','Player','Net','Positive','Negative',...g.stats.map(s=>s.label)]]};
- for(const s of ['us','opp']){
-  const tl=tally(g,s),rows=g[s].roster.map(p=>({p,...tl[p.id]})).sort((a,b)=>b.net-a.net);
-  rows.forEach(r=>box.rows.push([g[s].name,String(r.p.num??''),r.p.name,N(r.net),N(r.pos),N(r.neg),...g.stats.map(st=>r.c[st.id]||0)]));
-  box.bold.push(box.rows.length);
-  box.rows.push([g[s].name,'','Team total',N(rows.reduce((a,r)=>a+r.net,0)),N(rows.reduce((a,r)=>a+r.pos,0)),N(rows.reduce((a,r)=>a+r.neg,0)),...g.stats.map(st=>rows.reduce((a,r)=>a+(r.c[st.id]||0),0))]);
-  if(s==='us')box.rows.push([]);
- }
- const log={name:'Play log',bold:[0],rows:[['#','Period','Time','Team','Jersey','Player','Stat','Points','Scoreboard pts']]};
- g.events.forEach((e,i)=>{const p=findP(g,e.t,e.p),inf=evInfo(g,e);log.rows.push([i+1,e.per,new Date(e.ts).toLocaleTimeString([],{hour:'numeric',minute:'2-digit',second:'2-digit'}),g[e.t].name,p?String(p.num??''):'',p?p.name:'?',inf.label,inf.v,inf.sc])});
- return [summary,box,log];
+ const head=['Entry #','Period','Time','Jersey #','Player','Stat','Stat points','Type','Scoreboard points','Team score after'];
+ const clean=n=>String(n).replace(/[\[\]:*?\/\\]/g,' ').replace(/\s+/g,' ').trim().slice(0,31)||'Team';
+ const out={us:{name:clean(g.us.name),bold:[0],rows:[head]},opp:{name:clean(g.opp.name),bold:[0],rows:[head]}};
+ if(out.opp.name===out.us.name)out.opp.name=out.opp.name.slice(0,27)+' (2)';
+ const run={us:0,opp:0};
+ g.events.forEach((e,i)=>{const p=findP(g,e.t,e.p),inf=evInfo(g,e);run[e.t]+=inf.sc;
+  out[e.t].rows.push([i+1,e.per,new Date(e.ts).toLocaleTimeString([],{hour:'numeric',minute:'2-digit',second:'2-digit'}),p?String(p.num??''):'',p?p.name:'?',inf.label,inf.v,inf.v<0?'Negative':'Positive',inf.sc,run[e.t]])});
+ return [out.us,out.opp];
 }
 const xmlEsc=s=>esc(String(s).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g,''));
 const CRCT=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
@@ -809,15 +802,15 @@ function exportGame(kind){
  const g=G(),sheets=exportSheets(g),base=(g.date+' '+g.us.name+' vs '+g.opp.name).replace(/[\\/:*?"<>|]+/g,'').replace(/\s+/g,' ').trim()||'game';
  if(kind==='xlsx')download(base+'.xlsx',xlsxBlob(sheets));
  else if(kind==='ods')download(base+'.ods',odsBlob(sheets));
- else if(kind==='csv-box')download(base+' - box score.csv',csvBlob(sheets[1]));
- else download(base+' - play log.csv',csvBlob(sheets[2]));
+ else if(kind==='csv-us')download(base+' - '+sheets[0].name+'.csv',csvBlob(sheets[0]));
+ else download(base+' - '+sheets[1].name+'.csv',csvBlob(sheets[1]));
  closeModal();toast('Export started — check your downloads');
 }
-function openExport(){openModal(`<h2>Export spreadsheet</h2><p class="small muted">Includes every player’s points and stat counts, team totals, and the full play log.</p><div class="menu">
- <button class="btn" data-act="export" data-v="xlsx"><b>Excel (.xlsx)</b>&nbsp;— Summary, Box score and Play log sheets</button>
- <button class="btn" data-act="export" data-v="ods"><b>OpenDocument (.ods)</b>&nbsp;— LibreOffice, Numbers, Google Sheets</button>
- <button class="btn" data-act="export" data-v="csv-box"><b>CSV</b>&nbsp;— box score only</button>
- <button class="btn" data-act="export" data-v="csv-log"><b>CSV</b>&nbsp;— play log only</button></div>
+function openExport(){const g=G();openModal(`<h2>Export spreadsheet</h2><p class="small muted">Raw data: one row per logged entry, with a separate sheet for each team.</p><div class="menu">
+ <button class="btn" data-act="export" data-v="xlsx"><b>Excel (.xlsx)</b>&nbsp;— one sheet per team</button>
+ <button class="btn" data-act="export" data-v="ods"><b>OpenDocument (.ods)</b>&nbsp;— one sheet per team</button>
+ <button class="btn" data-act="export" data-v="csv-us"><b>CSV</b>&nbsp;— ${esc(g.us.name)} only</button>
+ <button class="btn" data-act="export" data-v="csv-opp"><b>CSV</b>&nbsp;— ${esc(g.opp.name)} only</button></div>
  ${window.claude?'<p class="small" style="color:var(--neg)">Downloads are blocked when this runs inside Claude — export from your GitHub Pages or HTML-file version.</p>':''}
  <div class="md-foot"><button class="btn" data-act="close">Cancel</button></div>`)}
 
