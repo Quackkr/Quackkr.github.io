@@ -254,6 +254,8 @@ body[data-blay=grid] .side .pl .no{grid-row:1/3;font-size:24px;min-width:0}
 body[data-blay=grid] .side .pl .pv{text-align:left}
 @media(max-width:600px){.bgrid{grid-template-columns:118px minmax(0,1fr);gap:8px}.side .pl{padding:4px 7px}.side .pl .pn{font-size:14px}.side .pl .pv{display:none}.side .tsw{font-size:16px;padding:0 6px}.bgrid .sbtn{padding:8px 9px}.bgrid .sbtn .sl{font-size:16px}}
 @media(max-width:600px){body[data-blay=grid]:not(.nopv) .side .pl .pv{display:block}body[data-blay=grid] .side .pl .pn{font-size:15px}body[data-blay=grid] .side .tsw{font-size:17px}}
+/* hold-to-talk */
+.mic.hold{touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 /* customization */
 :root{--zoom:1;--sb-h:68px;--sb-min:128px;--pl-h:56px}
 body{zoom:var(--zoom)}
@@ -317,7 +319,7 @@ const DEF_STATS=[
 const DEF_TAGS=['Varsity','JV','Conference','Non-conference','Tournament'];
 
 /* ───────── personalization ───────── */
-const DEF_PREFS={theme:'auto',usColor:'',oppColor:'',pn:'gr',blay:'side',size:'m',text:'m',counts:true,pv:true,hc:false,autoLog:true,mode:'buttons'};
+const DEF_PREFS={theme:'auto',usColor:'',oppColor:'',pn:'gr',blay:'side',size:'m',text:'m',counts:true,pv:true,hc:false,autoLog:true,mode:'buttons',voiceEngine:'auto',localModel:'tiny',listenMode:'hands'};
 const SWATCH=['#a86d00','#c8102e','#1d4ed8','#15803d','#6a34d6','#ea580c','#0f766e','#be185d','#111827','#6b7280'];
 const isHex=c=>/^#[0-9a-f]{6}$/i.test(c||'');
 const onColor=h=>{const n=parseInt(h.slice(1),16),r=n>>16&255,g=n>>8&255,b=n&255;return (0.299*r+0.587*g+0.114*b)/255>0.6?'#111':'#fff'};
@@ -337,6 +339,7 @@ function applyPrefs(){
  b.classList.toggle('nocount',!p.counts);b.classList.toggle('nopv',!p.pv);
 }
 function setPref(k,v,redraw=true){
+ if(['voiceEngine','listenMode','localModel'].includes(k)&&typeof stopVoice==='function'){stopVoice();if(k==='localModel'&&mState!=='loading')mState='idle'}
  S.settings.prefs={...prefs(),[k]:v};applyPrefs();touch('settings');
  if(redraw&&prefsOpen){const ov=$('#ov'),y=ov.scrollTop;renderPrefs();ov.scrollTop=y}
 }
@@ -360,6 +363,13 @@ function renderPrefs(){
   <div><h3>Show on buttons</h3>
    <label class="chk"><input type="checkbox" data-pref-bool="counts" ${p.counts?'checked':''}> Stat counts on stat buttons</label>
    <label class="chk"><input type="checkbox" data-pref-bool="pv" ${p.pv?'checked':''}> Points under each player’s name</label></div>
+ <div><h3>Voice</h3>${seg('voiceEngine',[['auto','Browser / Claude voice'],['local','On-device AI']])}
+  <p class="hint">On-device AI runs OpenAI’s Whisper speech model inside your browser. After a one-time download it works offline and your audio never leaves the device. Browser voice uses Apple’s, Google’s or Claude’s service.</p>
+  ${p.voiceEngine==='local'?`<div style="margin-top:10px">${seg('localModel',[['tiny','Fast (~40 MB)'],['base','More accurate (~80 MB)']])}</div>
+  <div style="margin-top:10px">${seg('listenMode',[['hands','Hands-free'],['hold','Hold to talk']])}</div>
+  <p class="hint">Hold to talk only listens while you press the mic, so crowd noise between commands is ignored — best in a loud gym.</p>
+  <div class="row" style="margin-top:8px"><button class="btn" data-act="ai-dl">Download model now</button><span class="small muted" id="ai-dl">${esc(localStatus())}</span></div>
+  <p class="hint">Download on Wi-Fi before the game. It stays saved in this browser.</p>`:''}</div>
  </div>
  <div class="md-foot"><button class="btn ghost" data-act="pref-reset">Reset to defaults</button><button class="btn primary" data-act="close">Done</button></div>`,true);
 }
@@ -666,9 +676,9 @@ const evText=(g,e)=>pName(findP(g,e.t,e.p))+' · '+evInfo(g,e).label+' '+fmtN(ev
 /* voice: Claude dictation first, browser (Google) speech recognition as fallback */
 let dict=null,listening=false,partial='',rec=null,recWant=false,autoT=null,dictState='checking',lastVErr='none';
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-const engine=()=>dict?'claude':SR?'web':null;
+const engine=()=>prefs().voiceEngine==='local'?'local':dict?'claude':SR?'web':null;
 function vmsg(t){const st=$('#vstate');if(!st)return;if(t){st.dataset.msg='1';st.textContent=t}else delete st.dataset.msg}
-function stopVoice(){if(dict&&listening)dict.stop().catch(()=>{});if(rec){recWant=false;try{rec.stop()}catch(e){}}}
+function stopVoice(){if(dict&&listening)dict.stop().catch(()=>{});if(rec){recWant=false;try{rec.stop()}catch(e){}}stopLocal()}
 function startWeb(){
  rec=new SR();rec.continuous=true;rec.interimResults=true;rec.lang=navigator.language||'en-US';
  rec.onstart=()=>{listening=true;updateMic()};
@@ -678,11 +688,17 @@ function startWeb(){
  recWant=true;vmsg('');
  try{rec.start()}catch(e){recWant=false;vmsg('Couldn’t start voice. Try again.')}
 }
-function updateMic(){const m=$('#mic');if(!m)return;m.hidden=!engine();m.classList.toggle('on',listening);$('#mic-l').innerHTML=listening?'<span class="dot"></span> Listening — tap to stop':'Start voice';const st=$('#vstate');if(st&&!st.dataset.msg)st.textContent=listening?'Say: team, player, stat — e.g. “us, 23, steal”. Keep going; no need to tap again.':engine()?'Voice keeps listening until you stop it.'+(engine()==='web'?' (Browser speech recognition)':''):'No built-in voice here — tap your keyboard’s mic in the command box; auto-log handles the rest.'}
+function updateMic(){const m=$('#mic');if(!m)return;const en=engine(),hold=en==='local'&&prefs().listenMode==='hold';m.hidden=!en;
+ m.classList.toggle('on',hold?holding:listening);m.classList.toggle('hold',hold);
+ $('#mic-l').innerHTML=hold?(holding?'<span class="dot"></span> Listening — release to log':'Hold to talk'):listening?'<span class="dot"></span> Listening — tap to stop':'Start voice';
+ const st=$('#vstate');if(!st||st.dataset.msg)return;
+ if(en==='local'){st.textContent=localStatus()+(hold?' Press and hold the mic while you speak.':listening?' Say: team, player, stat — e.g. “us, 23, steal”.':' Voice keeps listening until you stop it.');return}
+ st.textContent=listening?'Say: team, player, stat — e.g. “us, 23, steal”. Keep going; no need to tap again.':en?'Voice keeps listening until you stop it.'+(en==='web'?' (Browser speech recognition)':''):'No built-in voice here — tap your keyboard’s mic in the command box; auto-log handles the rest.'}
 function renderHeard(){const h=$('#heard');if(!h)return;h.innerHTML=(partial?`<div class="partial">“${esc(partial)}”</div>`:'')+heard.slice(0,4).map(x=>`<div class="hl"><span class="q">“${esc(x.text)}”</span>${x.lines.map(l=>`<span class="${l.ok?'ok':'no'}">${l.ok?'✓':'✗'} ${esc(l.t)}</span>`).join('')}</div>`).join('')}
-function runCommand(text){
+function runCommand(text,quiet){
  const g=G();if(!g||!text.trim())return;
  const r=parse(g,text,g.ui.team,g.ui.player),lines=[];
+ if(quiet&&!r.cmds.length&&!r.notes.length&&r.team===g.ui.team&&(r.pid||null)===(g.ui.player||null))return;
  for(const c of r.cmds){
   if(c.undo){const e=g.events[g.events.length-1];if(e){g.events.pop();touch(g.id);lines.push({ok:1,t:'Undid '+evText(g,e)})}else lines.push({t:'Nothing to undo'});continue}
   const e=logStat(c.team,c.pid,c.stat.id);if(e)lines.push({ok:1,t:evText(g,e)});
@@ -708,7 +724,99 @@ async function initDict(){
  }catch(e){lastVErr='setup: '+String((e&&e.message)||e)}
  if(view==='game'){const m=$('#mic');if(m)m.hidden=false;updateMic()}
 }
+/* ───────── on-device AI voice (Whisper via Transformers.js; runs in a background worker) ───────── */
+const TJS='https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1';
+const MODELS={tiny:{id:'Xenova/whisper-tiny.en',label:'Fast',size:'about 40 MB'},base:{id:'Xenova/whisper-base.en',label:'More accurate',size:'about 80 MB'}};
+let wk=null,mState='idle',mPct=0,mErr='',mLoaded='',busy=false,uq=[],uid2=0,holding=false;
+let ac=null,micStream=null,srcNode=null,proc=null;
+const V={pre:[],buf:[],on:false,sil:0,sp:0,noise:0.004};
+const WORKER_SRC=`import { pipeline, env } from '${TJS}';
+env.allowLocalModels=false;
+let asr=null,cur=null;
+self.onmessage=async e=>{const m=e.data;
+ if(m.type==='load'){
+  if(asr&&cur===m.model){postMessage({type:'ready',model:cur});return}
+  try{const files={};
+   asr=await pipeline('automatic-speech-recognition',m.model,{dtype:'q8',device:'wasm',progress_callback:p=>{
+    if(p&&p.file&&p.total){files[p.file]=[p.loaded||0,p.total];let a=0,b=0;for(const k in files){a+=files[k][0];b+=files[k][1]}postMessage({type:'progress',pct:b?Math.round(a/b*100):0})}}});
+   cur=m.model;postMessage({type:'ready',model:cur})}
+  catch(err){postMessage({type:'error',error:String((err&&err.message)||err)})}}
+ else if(m.type==='run'){
+  try{const out=await asr(m.audio);postMessage({type:'text',id:m.id,text:((out&&out.text)||'').trim()})}
+  catch(err){postMessage({type:'text',id:m.id,text:'',error:String((err&&err.message)||err)})}}
+};`;
+function localStatus(){const md=MODELS[prefs().localModel]||MODELS.tiny;
+ if(mState==='loading')return `Loading on-device AI (${md.label}) ${mPct}% — first time only.`;
+ if(mState==='error')return 'On-device AI couldn’t load: '+mErr+'. Check your connection for the first download, then try again.';
+ if(mState==='ready')return busy?'Transcribing…':'On-device AI ready (works offline).';
+ return 'On-device AI ('+md.label+', '+md.size+' one-time download).';}
+function setLocalUI(){updateMic();const d=$('#ai-dl');if(d)d.textContent=localStatus()}
+let inlineAsr=null,useInline=false;
+function onModelProgress(pct){mPct=pct;setLocalUI()}
+function onModelReady(id){mState='ready';mLoaded=id;setLocalUI();pump()}
+function onModelError(msg){mState='error';mErr=msg;lastVErr='local model: '+msg;setLocalUI()}
+function onText(text,err){busy=false;if(err)lastVErr='transcribe: '+err;partial='';const t=cleanWhisper(text);if(t&&view==='game')runCommand(t,true);renderHeard();setLocalUI();pump()}
+function ensureWorker(){
+ if(wk||useInline)return wk;
+ try{wk=new Worker(URL.createObjectURL(new Blob([WORKER_SRC],{type:'text/javascript'})),{type:'module'})}
+ catch(e){useInline=true;return null}
+ wk.onmessage=e=>{const m=e.data;
+  if(m.type==='progress')onModelProgress(m.pct);
+  else if(m.type==='ready')onModelReady(m.model);
+  else if(m.type==='error')onModelError(m.error);
+  else if(m.type==='text')onText(m.text,m.error)};
+ /* some setups (e.g. a page opened as a local file) can't start a module worker: run on the page instead */
+ wk.onerror=e=>{e.preventDefault&&e.preventDefault();if(mState==='ready'&&!useInline){onModelError((e&&e.message)||'worker failed');return}
+  try{wk.terminate()}catch(_){}wk=null;useInline=true;if(mState==='loading'){mState='idle';loadModel()}};
+ return wk;
+}
+async function loadInline(id){
+ try{const T=await import(TJS);T.env.allowLocalModels=false;const files={};
+  inlineAsr=await T.pipeline('automatic-speech-recognition',id,{dtype:'q8',device:'wasm',progress_callback:p=>{
+   if(p&&p.file&&p.total){files[p.file]=[p.loaded||0,p.total];let a=0,b=0;for(const k in files){a+=files[k][0];b+=files[k][1]}onModelProgress(b?Math.round(a/b*100):0)}}});
+  onModelReady(id)}
+ catch(e){onModelError(String((e&&e.message)||e))}
+}
+function loadModel(){const id=(MODELS[prefs().localModel]||MODELS.tiny).id;
+ if(mState==='ready'&&mLoaded===id)return;if(mState==='loading')return;mState='loading';mPct=0;setLocalUI();
+ const w=ensureWorker();if(w)w.postMessage({type:'load',model:id});else loadInline(id)}
+function cleanWhisper(t){return String(t||'').replace(/\[[^\]]*\]|\([^)]*\)|\*[^*]*\*/g,' ').replace(/\s+/g,' ').trim().replace(/^(thank you|thanks for watching|you)[.!]?$/i,'')}
+function pump(){if(busy||mState!=='ready'||!uq.length)return;busy=true;const a=uq.shift();partial='Transcribing…';renderHeard();setLocalUI();
+ if(useInline||!wk){setTimeout(()=>inlineAsr(a).then(o=>onText((o&&o.text)||''),e=>onText('',String((e&&e.message)||e))),30)}
+ else wk.postMessage({type:'run',id:++uid2,audio:a},[a.buffer])}
+function to16k(chunks,rate){const len=chunks.reduce((a,c)=>a+c.length,0),all=new Float32Array(len);let o=0;for(const c of chunks){all.set(c,o);o+=c.length}
+ if(rate===16000)return all;const ratio=rate/16000,n=Math.floor(len/ratio),out=new Float32Array(n);
+ for(let i=0;i<n;i++){const a=Math.floor(i*ratio),b=Math.min(len,Math.floor((i+1)*ratio));let sum=0;for(let j=a;j<b;j++)sum+=all[j];out[i]=sum/Math.max(1,b-a)}return out}
+function sendUtterance(chunks){const a=to16k(chunks,ac.sampleRate);if(a.length<16000*0.25)return;if(uq.length>=3)uq.shift();uq.push(a);if(mState!=='ready')loadModel();pump()}
+function onAudio(e){
+ const d=new Float32Array(e.inputBuffer.getChannelData(0));let sq=0;for(let i=0;i<d.length;i++)sq+=d[i]*d[i];
+ const rms=Math.sqrt(sq/d.length),ms=d.length/ac.sampleRate*1000;
+ if(prefs().listenMode==='hold'){if(holding)V.buf.push(d);return}
+ if(!listening)return;
+ if(!V.on){V.pre.push(d);while(V.pre.length*ms>400)V.pre.shift();V.noise=V.noise*0.97+rms*0.03;
+  if(rms>Math.max(0.012,V.noise*3)){V.on=true;V.buf=V.pre.slice();V.pre=[];V.sp=0;V.sil=0;partial='Listening…';renderHeard()}}
+ else{V.buf.push(d);V.sp+=ms;if(rms<Math.max(0.008,V.noise*2))V.sil+=ms;else V.sil=0;
+  if(V.sil>=700||V.sp>=8000){V.on=false;if(V.sp-V.sil>=250)sendUtterance(V.buf);else{partial='';renderHeard()}V.buf=[]}}
+}
+function openMic(onReady){
+ if(!ac){const AC=window.AudioContext||window.webkitAudioContext;ac=new AC()}
+ if(ac.state==='suspended')ac.resume();
+ if(micStream){onReady&&onReady();return}
+ if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){vmsg('This browser doesn’t allow microphone access here. Voice needs https (GitHub Pages) or a local file in Chrome/Safari.');return}
+ navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1}}).then(st=>{
+  micStream=st;srcNode=ac.createMediaStreamSource(st);proc=ac.createScriptProcessor(4096,1,1);proc.onaudioprocess=onAudio;srcNode.connect(proc);proc.connect(ac.destination);onReady&&onReady()})
+ .catch(e=>{lastVErr='mic: '+((e&&e.name)||e);vmsg('Microphone access was blocked. Allow it in your browser’s site settings, then try again.');listening=false;holding=false;updateMic()});
+}
+function closeMic(){try{proc&&proc.disconnect();srcNode&&srcNode.disconnect()}catch(e){}if(micStream)micStream.getTracks().forEach(t=>t.stop());micStream=null;proc=null;srcNode=null}
+function startLocal(){vmsg('');loadModel();openMic(()=>{listening=true;V.on=false;V.pre=[];updateMic()});listening=true;updateMic()}
+function stopLocal(){listening=false;holding=false;V.on=false;V.buf=[];closeMic();if(partial==='Listening…')partial='';updateMic();renderHeard()}
+function holdStart(){vmsg('');loadModel();holding=true;V.buf=[];partial='Listening…';renderHeard();updateMic();openMic()}
+function holdEnd(){if(!holding)return;holding=false;const b=V.buf;V.buf=[];partial='';updateMic();if(b.length)sendUtterance(b);else renderHeard()}
+document.addEventListener('pointerdown',e=>{const m=e.target.closest('#mic');if(!m||engine()!=='local'||prefs().listenMode!=='hold')return;e.preventDefault();try{m.setPointerCapture(e.pointerId)}catch(_){}holdStart()});
+['pointerup','pointercancel'].forEach(t=>document.addEventListener(t,()=>{if(holding)holdEnd()}));
+document.addEventListener('contextmenu',e=>{if(e.target.closest('#mic'))e.preventDefault()});
 function toggleMic(){
+ if(engine()==='local'){if(prefs().listenMode==='hold')return;if(listening)stopLocal();else startLocal();return}
  if(!dict){if(!SR)return;if(listening||recWant){recWant=false;try{rec.stop()}catch(e){}}else startWeb();return}
  if(listening){dict.stop().catch(()=>{});return}
  const st=$('#vstate');if(st)delete st.dataset.msg;
@@ -719,7 +827,7 @@ function voiceHelp(){const g=G();openModal(`<h2>Voice &amp; typed commands</h2><
  <ul><li><code>us, 23, steal</code> — your team, #23, steal</li><li><code>them number 4 three pointer</code> — opponent #4</li><li><code>Smith rebound</code> — by name (first or last)</li><li><code>23 assist 5 two pointer</code> — two stats in one breath</li><li><code>undo</code> — removes the last entry</li></ul>
  <p><b>Team words:</b> “us / we / our” or your team’s name · “them / opponent / they” or their name. A number not on the selected team is looked up on the other team.</p>
  <p><b>Stat words</b> (change these in Edit stats):</p><ul>${g.stats.map(s=>`<li><b>${esc(s.label)}</b>${s.words?' — '+esc(s.words):''}</li>`).join('')}</ul></div>
- <h3 style="margin-top:14px">Voice check</h3><p class="small" id="vdiag" style="background:var(--panel2);padding:8px 10px;border-radius:8px">Engine in use: <b>${{claude:'Claude dictation',web:'Browser speech recognition',null:'None'}[engine()]}</b><br>Claude dictation: ${esc(dictState)}<br>Browser speech recognition: ${SR?'present':'not in this browser'}<br>Last voice error: ${esc(lastVErr)}<br>Browser: ${esc(navigator.userAgent.match(/(Edg|Chrome|Firefox|Safari|Claude)\/[\d.]+/g)?.join(' ')||navigator.userAgent.slice(0,80))}</p>
+ <h3 style="margin-top:14px">Voice check</h3><p class="small" id="vdiag" style="background:var(--panel2);padding:8px 10px;border-radius:8px">Engine in use: <b>${{claude:'Claude dictation',web:'Browser speech recognition',local:'On-device AI (Whisper '+prefs().localModel+')',null:'None'}[engine()]}</b><br>Claude dictation: ${esc(dictState)}<br>Browser speech recognition: ${SR?'present':'not in this browser'}<br>Last voice error: ${esc(lastVErr)}<br>Browser: ${esc(navigator.userAgent.match(/(Edg|Chrome|Firefox|Safari|Claude)\/[\d.]+/g)?.join(' ')||navigator.userAgent.slice(0,80))}</p>
  <div class="md-foot"><button class="btn" data-act="copy-diag">Copy voice check</button><button class="btn primary" data-act="close">Got it</button></div>`,true)}
 
 /* stat editor */
@@ -903,6 +1011,7 @@ document.addEventListener('click',async ev=>{
  case 'gtab':gameTab=b.dataset.v;$('#pane-score').hidden=gameTab!=='score';$('#pane-stats').hidden=gameTab!=='stats';document.querySelectorAll('.gtabs button').forEach(x=>x.classList.toggle('on',x.dataset.v===gameTab));if(gameTab==='stats')renderResults();window.scrollTo(0,0);break;
  case 'mode':setPref('mode',b.dataset.v,false);$('#mode-voice').hidden=b.dataset.v!=='voice';$('#mode-buttons').hidden=b.dataset.v!=='buttons';document.querySelectorAll('.modesw button').forEach(x=>x.classList.toggle('on',x.dataset.v===b.dataset.v));break;
  case 'mic':toggleMic();break;
+ case 'ai-dl':loadModel();break;
  case 'voice-help':voiceHelp();break;
  case 'copy-diag':navigator.clipboard.writeText($('#vdiag').innerText).then(()=>toast('Voice check copied'),()=>toast('Couldn’t copy — select the text instead'));break;
  }
