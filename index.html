@@ -254,6 +254,9 @@ body[data-blay=grid] .side .pl .no{grid-row:1/3;font-size:24px;min-width:0}
 body[data-blay=grid] .side .pl .pv{text-align:left}
 @media(max-width:600px){.bgrid{grid-template-columns:118px minmax(0,1fr);gap:8px}.side .pl{padding:4px 7px}.side .pl .pn{font-size:14px}.side .pl .pv{display:none}.side .tsw{font-size:16px;padding:0 6px}.bgrid .sbtn{padding:8px 9px}.bgrid .sbtn .sl{font-size:16px}}
 @media(max-width:600px){body[data-blay=grid]:not(.nopv) .side .pl .pv{display:block}body[data-blay=grid] .side .pl .pn{font-size:15px}body[data-blay=grid] .side .tsw{font-size:17px}}
+/* voice panel beside the player list */
+#actslot .vbig{grid-template-columns:minmax(0,1fr) minmax(84px,30%)}
+@media(max-width:600px){#actslot .vbig .mic,#actslot .undo-big{min-height:120px}#actslot .vbig .mic{font-size:19px}#actslot .vsel{font-size:15px;padding:10px}#mode-voice .heard{font-size:15px}.hl .res{font-size:15px}}
 /* shared team bar */
 .teambar{margin-bottom:12px}
 .teambar .tsw{min-height:56px}
@@ -408,7 +411,7 @@ function renderPrefs(){
 
 /* ───────── state ───────── */
 let S={settings:{stats:clone(DEF_STATS),tags:[...DEF_TAGS],teams:{},lastTeam:'',deleted:[],updated:0},games:{}};
-let gameTab='score',view='home',curId=null,draft=null,step=0,tagOpen=false,resTeam='us',resTab='log',edDraft=null,edTarget=null,heard=[],setupErr='';
+let vpanel=null,gameTab='score',view='home',curId=null,draft=null,step=0,tagOpen=false,resTeam='us',resTab='log',edDraft=null,edTarget=null,heard=[],setupErr='';
 const G=()=>S.games[curId];
 
 /* ───────── persistence: browser copy + private account storage ───────── */
@@ -661,18 +664,11 @@ function renderGame(){
    <div class="cmdopt"><label class="chk small"><input type="checkbox" data-pref-bool="autoLog" ${prefs().autoLog?'checked':''}> Auto-log when I pause typing or dictating</label><button class="link small" data-act="voice-help">Command help</button></div>
   </details>
  <div class="teamsw teambar" id="teambar"></div>
-  <section id="mode-voice" ${mode==='voice'?'':'hidden'}>
-   <div class="vbig">
-    <button class="mic" id="mic" data-act="mic">${MIC}<span id="mic-l">Start voice</span></button>
-    <button class="undo-big" data-act="undo-last" id="undo-v">↶<span>Undo</span></button>
-   </div>
-   <div class="vsel" id="vsel"></div>
-   <div class="heard" id="heard"></div>
-   <p class="vstate" id="vstate"></p>
-  </section>
-  <section id="mode-buttons" ${mode==='buttons'?'':'hidden'}><div id="entry"></div></section>
+  <div id="entry"></div>
  </main>
  <main class="pane" id="pane-stats" ${gameTab==='stats'?'':'hidden'}><div id="results"></div></main>`;
+ vpanel=document.createElement('section');vpanel.id='mode-voice';
+ vpanel.innerHTML=`<div class="vbig"><button class="mic" id="mic" data-act="mic">${MIC}<span id="mic-l">Start voice</span></button><button class="undo-big" data-act="undo-last" id="undo-v">↶<span>Undo</span></button></div><div class="vsel" id="vsel"></div><div class="heard" id="heard"></div><p class="vstate" id="vstate"></p>`;
  const hdr=$('.sb');if(window.ResizeObserver){const headerObs=new ResizeObserver(()=>document.documentElement.style.setProperty('--sbh',hdr.offsetHeight+'px'));headerObs.observe(hdr)}
  renderGameParts();renderHeard();updateMic();
 }
@@ -701,13 +697,15 @@ function renderEntry(){
  const g=G(),team=g.ui.team,side=g[team],p=findP(g,team,g.ui.player),tl=tally(g,team),cnt=p?tl[p.id].c:{};
  const btn=s=>`<button class="sbtn ${s.neg?'n':'p'}" data-act="stat" data-id="${esc(s.id)}"><span class="sl">${esc(s.label)}</span><span class="sv">${sv(s)}${s.score?` · ${s.score} pt${s.score>1?'s':''}`:''}</span><span class="ct">${p?(cnt[s.id]||0):''}</span></button>`;
  const pos=g.stats.filter(s=>!s.neg),neg=g.stats.filter(s=>s.neg);
- $('#entry').innerHTML=`<div class="sa-head t-${team}"><span>${p?`Logging for <b>${esc(pName(p))}</b>`:'<span class="muted">Pick a player, then tap a stat</span>'}</span><button class="undo-bar" data-act="undo-last" ${g.events.length?'':'disabled'}>↶ Undo</button></div>
+ const mode=prefs().mode;if(vpanel&&vpanel.parentNode)vpanel.remove();
+ $('#entry').innerHTML=`${mode==='buttons'?`<div class="sa-head t-${team}"><span>${p?`Logging for <b>${esc(pName(p))}</b>`:'<span class="muted">Pick a player, then tap a stat</span>'}</span><button class="undo-bar" data-act="undo-last" ${g.events.length?'':'disabled'}>↶ Undo</button></div>`:''}
  <div class="bgrid"><aside class="side">
  <div class="players t-${team}">${side.roster.map(r=>`<button class="pl ${p&&r.id===p.id?'on':''}" data-act="player" data-id="${esc(r.id)}"><span class="no">${esc(r.num)}</span><span class="pn">${esc(r.name)}</span><span class="pv">${fmtN(tl[r.id]?tl[r.id].net:0)}</span></button>`).join('')}<button class="pl add" data-act="quick-add">+ Player</button></div></aside>
- <div class="t-${team} ${p?'':'idle'}">
+ <div class="t-${team} ${mode==='buttons'&&!p?'idle':''}" id="actslot">${mode==='buttons'?`
  ${pos.length?`<div class="glabel">Positive</div><div class="sgrid">${pos.map(btn).join('')}</div>`:''}
  ${neg.length?`<div class="glabel">Negative</div><div class="sgrid">${neg.map(btn).join('')}</div>`:''}
- ${g.stats.length?'':'<div class="none">No stats set up. Use <b>Edit stats</b> to add some.</div>'}</div></div>`;
+ ${g.stats.length?'':'<div class="none">No stats set up. Use <b>Edit stats</b> to add some.</div>'}`:''}</div></div>`;
+ if(mode==='voice'&&vpanel)$('#actslot').appendChild(vpanel);
 }
 function renderResults(){
  const g=G(),t=resTeam,side=g[t],tl=tally(g,t);
@@ -911,7 +909,7 @@ function openGuide(sec){const g=G();const stats=g?g.stats:prefs()&&S.settings.st
   <li><b>☰ Menu → End game</b> when it’s over. Everything saves automatically along the way.</li></ol></section>
  <section id="g-score"><h3>Tracking a game</h3>
   <ul><li><b>Top bar:</b> the score (tap a team’s score to adjust it by hand), the period buttons, and ☰ Menu for Save, Export, Edit stats, Customize, this Guide and End game.</li>
-  <li><b>Voice / Buttons:</b> pick how you want to log. You can switch any time.</li>
+  <li><b>Voice / Buttons:</b> pick how you want to log. The team bar and player list stay the same in both — only the area beside the players switches between the microphone and the stat buttons. You can tap a player in either mode.</li>
   <li><b>⌨ Type a command:</b> a drop-down for typing (or using your keyboard’s dictation mic). It understands the same commands as voice.</li>
   <li><b>Team bar:</b> tap a team to log for it. Saying “us” or “them” switches it too.</li>
   <li><b>Buttons mode:</b> tap a player, then tap stats. Each stat button shows that player’s count. <b>+ Player</b> adds a late arrival. <b>↶ Undo</b> removes the last entry.</li>
@@ -1099,7 +1097,7 @@ document.addEventListener('click',async ev=>{
  /* game */
  case 'period':g.period=b.dataset.p;touch(g.id);renderScore();break;
  case 'team':g.ui.team=b.dataset.side;g.ui.player=null;resTeam=b.dataset.side;touch(g.id);renderGameParts();break;
- case 'player':g.ui.player=b.dataset.id;touch(g.id);renderEntry();break;
+ case 'player':g.ui.player=b.dataset.id;touch(g.id);renderEntry();renderSel();break;
  case 'stat':{const p=findP(g,g.ui.team,g.ui.player);if(!p){toast('Pick a player first');break}
   const e=logStat(g.ui.team,p.id,b.dataset.id);renderGameParts();
   const nb=document.querySelector(`.sbtn[data-id="${CSS.escape(b.dataset.id)}"]`);if(nb){nb.classList.add('flash');setTimeout(()=>nb.classList.remove('flash'),180)}
@@ -1124,7 +1122,7 @@ document.addEventListener('click',async ev=>{
  case 'export-menu':openExport();break;
  case 'export':try{exportGame(b.dataset.v)}catch(e){toast('Export failed: '+((e&&e.message)||e))}break;
  case 'gtab':gameTab=b.dataset.v;$('#pane-score').hidden=gameTab!=='score';$('#pane-stats').hidden=gameTab!=='stats';document.querySelectorAll('.gtabs button').forEach(x=>x.classList.toggle('on',x.dataset.v===gameTab));if(gameTab==='stats')renderResults();window.scrollTo(0,0);break;
- case 'mode':setPref('mode',b.dataset.v,false);$('#mode-voice').hidden=b.dataset.v!=='voice';$('#mode-buttons').hidden=b.dataset.v!=='buttons';document.querySelectorAll('.modesw button').forEach(x=>x.classList.toggle('on',x.dataset.v===b.dataset.v));break;
+ case 'mode':setPref('mode',b.dataset.v,false);document.querySelectorAll('.modesw button').forEach(x=>x.classList.toggle('on',x.dataset.v===b.dataset.v));renderEntry();renderSel();renderHeard();updateMic();break;
  case 'mic':toggleMic();break;
  case 'ai-dl':loadModel();break;
  case 'alt-fix':useAlt(heard[+b.dataset.i]);break;
