@@ -181,9 +181,9 @@ tfoot td{font-weight:800;border-bottom:0}
 .none{color:var(--ink2);text-align:center;padding:24px;border:1px dashed var(--line);border-radius:12px}
 
 /* modal + toast */
-.ov{position:fixed;inset:0;background:rgb(0 0 0/.55);z-index:50;display:flex;align-items:flex-start;justify-content:center;padding:4vh 12px;overflow:auto}
+.ov{position:fixed;inset:0;background:rgb(0 0 0/.55);z-index:50;display:flex;align-items:flex-start;justify-content:center;padding:0 12px;overflow:auto}
 .ov[hidden]{display:none}
-.md{background:var(--panel);border-radius:16px;padding:20px;width:100%;max-width:520px;box-shadow:0 20px 60px rgb(0 0 0/.35)}
+.md{background:var(--panel);border-radius:16px;padding:20px;margin:4vh 0;width:100%;max-width:520px;box-shadow:0 20px 60px rgb(0 0 0/.35)}
 .md.wide{max-width:860px}
 .md h2{margin-bottom:10px}
 .md-foot{display:flex;justify-content:flex-end;gap:8px;margin-top:18px;flex-wrap:wrap}
@@ -257,6 +257,25 @@ body[data-blay=grid] .side .pl .pv{text-align:left}
 /* shared team bar */
 .teambar{margin-bottom:12px}
 .teambar .tsw{min-height:56px}
+/* command drop-down + feedback + guide */
+.cmdbox{background:var(--panel);border:1px solid var(--line);border-radius:12px;margin:-4px 0 12px;padding:0 12px}
+.cmdbox summary{min-height:44px;display:flex;align-items:center;font-weight:700;cursor:pointer;color:var(--ink2);list-style:none}
+.cmdbox summary::-webkit-details-marker{display:none}
+.cmdbox summary::after{content:'▾';margin-left:auto;font-size:14px;transition:transform .15s}
+.cmdbox[open] summary::after{transform:scaleY(-1)}
+.cmdbox[open]{padding-bottom:4px}
+.cmdbox .cmdopt{margin:6px 0}
+.heard .hl{display:block}
+.hl .res{display:flex;gap:6px 10px;flex-wrap:wrap;align-items:center;font-size:17px}
+.hl .src{font-size:13px;color:var(--ink2);margin-top:3px}
+#mode-voice .heard .hl.latest{border-color:var(--ink);border-width:2px}
+.gnav{display:flex;gap:6px;flex-wrap:nowrap;overflow-x:auto;position:sticky;top:0;background:var(--panel);padding:8px 0;z-index:2;border-bottom:1px solid var(--line);margin:0 -4px;box-shadow:0 6px 8px -6px rgb(0 0 0/.15)}
+.gnav .chipbtn{flex:none}
+.chipbtn{border:1px solid var(--line);background:var(--panel2);border-radius:999px;min-height:36px;padding:2px 12px;font-weight:600;font-size:14px}
+.guide section{padding-top:14px;scroll-margin-top:56px}
+.guide h3{margin-bottom:6px}
+.guide p,.guide li{font-size:15px}
+.gt{font-size:14px;margin:4px 0 8px}.gt td{text-align:left;white-space:normal;padding:5px 8px}.gt td:first-child{position:static;background:none;white-space:nowrap}
 /* smart matching */
 .heard .rd{color:var(--ink2);font-size:13px;font-style:italic}
 .altfix{border:1px solid var(--line);background:var(--panel2);border-radius:8px;min-height:36px;padding:2px 10px;font-weight:700;font-size:14px}
@@ -325,7 +344,7 @@ const DEF_STATS=[
 const DEF_TAGS=['Varsity','JV','Conference','Non-conference','Tournament'];
 
 /* ───────── personalization ───────── */
-const DEF_PREFS={theme:'auto',usColor:'',oppColor:'',pn:'gr',blay:'side',size:'m',text:'m',counts:true,pv:true,hc:false,autoLog:true,mode:'buttons',voiceEngine:'auto',localModel:'tiny',listenMode:'hands',smart:true,smartSplit:true,smartSound:true,smartFix:true};
+const DEF_PREFS={theme:'auto',usColor:'',oppColor:'',pn:'gr',blay:'side',size:'m',text:'m',counts:true,pv:true,hc:false,autoLog:true,mode:'buttons',voiceEngine:'auto',localModel:'tiny',listenMode:'hands',smart:true,smartSplit:true,smartSound:true,smartFix:true,cmdOpen:false};
 const SWATCH=['#a86d00','#c8102e','#1d4ed8','#15803d','#6a34d6','#ea580c','#0f766e','#be185d','#111827','#6b7280'];
 const isHex=c=>/^#[0-9a-f]{6}$/i.test(c||'');
 const onColor=h=>{const n=parseInt(h.slice(1),16),r=n>>16&255,g=n>>8&255,b=n&255;return (0.299*r+0.587*g+0.114*b)/255>0.6?'#111':'#fff'};
@@ -377,7 +396,7 @@ function renderPrefs(){
    <label class="chk"><input type="checkbox" data-pref-bool="smartFix" ${p.smartFix?'checked':''} ${p.smart?'':'disabled'}> Offer a one-tap fix when it’s unsure</label></div>
   <p class="hint">When it changes something, the heard list shows “read as …” so you can compare with it on and off. Applies to voice and typed commands.</p></div>
  <div><h3>Voice</h3>${seg('voiceEngine',[['auto','Browser / Claude voice'],['local','On-device AI']])}
-  <p class="hint">On-device AI runs OpenAI’s Whisper speech model inside your browser. After a one-time download it works offline and your audio never leaves the device. Browser voice uses Apple’s, Google’s or Claude’s service.</p>
+  <p class="hint">Browser voice works best — fastest and most accurate when you have internet. On-device AI (OpenAI’s Whisper) works with no internet and keeps audio on the device, but takes a few seconds to process each command.</p>
   ${p.voiceEngine==='local'?`<div style="margin-top:10px">${seg('localModel',[['tiny','Fast (~40 MB)'],['base','More accurate (~80 MB)']])}</div>
   <div style="margin-top:10px">${seg('listenMode',[['hands','Hands-free'],['hold','Hold to talk']])}</div>
   <p class="hint">Hold to talk only listens while you press the mic, so crowd noise between commands is ignored — best in a loud gym.</p>
@@ -554,7 +573,7 @@ function renderHome(){
  const list=Object.values(S.games).sort((a,b)=>(b.updated||0)-(a.updated||0));
  app.innerHTML=`<div class="wrap">
  <div class="home-top"><div><h1>Game Stat Tracker</h1><div id="sync" class="sync ${sync}"><i></i>${esc(syncText())}</div></div>
-  <div class="row"><button class="btn" data-act="prefs">${SLIDERS} Customize</button><button class="btn primary" data-act="new">+ New game</button></div></div>
+  <div class="row"><button class="btn" data-act="guide">? Guide</button><button class="btn" data-act="prefs">${SLIDERS} Customize</button><button class="btn primary" data-act="new">+ New game</button></div></div>
  ${list.length?`<div class="games">${list.map(g=>{const sc=scores(g);return `<article class="gcard">
   <div class="gc-main"><div class="gc-teams"><span class="u">${esc(g.us.name)}</span> <b>${sc.us}</b> <span class="muted">–</span> <b>${sc.opp}</b> <span class="o">${esc(g.opp.name)}</span></div>
   <div class="gc-meta">${g.status==='final'?'<span class="badge final">Final</span>':'<span class="badge live">In progress</span>'}<span>${esc(fmtDate(g.date))} · ${esc(locText(g))}</span>${g.tags.map(t=>`<span class="tag">${esc(t)}</span>`).join('')}</div></div>
@@ -636,9 +655,11 @@ function renderGame(){
  </header>
  <div id="finalnote"></div>
  <main class="pane" id="pane-score" ${gameTab==='score'?'':'hidden'}>
-  <form class="cmd" id="cmd-f"><input id="cmd" placeholder="Type or dictate, e.g. “us 23 steal”" autocomplete="off" aria-label="Command"><button class="btn primary">Log</button></form>
-  <div class="cmdopt"><label class="chk small"><input type="checkbox" data-pref-bool="autoLog" ${prefs().autoLog?'checked':''}> Auto-log when I pause typing or dictating</label><button class="link small" data-act="voice-help">Command help</button></div>
   <div class="modesw" role="tablist"><button class="${mode==='voice'?'on':''}" data-act="mode" data-v="voice">${MIC} Voice</button><button class="${mode==='buttons'?'on':''}" data-act="mode" data-v="buttons">▦ Buttons</button></div>
+  <details class="cmdbox" id="cmdbox" ${prefs().cmdOpen?'open':''}><summary>⌨ Type a command</summary>
+   <form class="cmd" id="cmd-f"><input id="cmd" placeholder="Type or dictate, e.g. “us 23 steal”" autocomplete="off" aria-label="Command"><button class="btn primary">Log</button></form>
+   <div class="cmdopt"><label class="chk small"><input type="checkbox" data-pref-bool="autoLog" ${prefs().autoLog?'checked':''}> Auto-log when I pause typing or dictating</label><button class="link small" data-act="voice-help">Command help</button></div>
+  </details>
  <div class="teamsw teambar" id="teambar"></div>
   <section id="mode-voice" ${mode==='voice'?'':'hidden'}>
    <div class="vbig">
@@ -666,6 +687,7 @@ function openMenu(){openModal(`<h2>Game menu</h2><div class="menu">
  <button class="btn" data-act="export-menu">⤓ Export spreadsheet</button>
  <button class="btn" data-act="edit-stats">✎ Edit stats</button>
  <button class="btn" data-act="prefs">${SLIDERS} Customize</button>
+ <button class="btn" data-act="guide">? Guide &amp; help</button>
  <button class="btn" data-act="home">‹ Save &amp; back to games</button>
  <button class="btn danger-solid" data-act="end">End game</button></div>
  <div class="md-foot"><button class="btn primary" data-act="close">Close</button></div>`)}
@@ -737,7 +759,7 @@ function updateMic(){const m=$('#mic');if(!m)return;const en=engine(),hold=en===
  const st=$('#vstate');if(!st||st.dataset.msg)return;
  if(en==='local'){st.textContent=localStatus()+(hold?' Press and hold the mic while you speak.':listening?' Say: team, player, stat — e.g. “us, 23, steal”.':' Voice keeps listening until you stop it.');return}
  st.textContent=listening?'Say: team, player, stat — e.g. “us, 23, steal”. Keep going; no need to tap again.':en?'Voice keeps listening until you stop it.'+(en==='web'?' (Browser speech recognition)':''):'No built-in voice here — tap your keyboard’s mic in the command box; auto-log handles the rest.'}
-function renderHeard(){const h=$('#heard');if(!h)return;h.innerHTML=(partial?`<div class="partial">“${esc(partial)}”</div>`:'')+heard.slice(0,4).map((x,i)=>`<div class="hl"><span class="q">“${esc(x.text)}”</span>${x.read?`<span class="rd">read as “${esc(x.read)}”</span>`:''}${x.lines.map(l=>`<span class="${l.ok?'ok':'no'}">${l.ok?'✓':'✗'} ${esc(l.t)}</span>`).join('')}${x.alt?`<button class="altfix" data-act="alt-fix" data-i="${i}">Meant ${esc(x.alt.label)}?</button>`:''}</div>`).join('')}
+function renderHeard(){const h=$('#heard');if(!h)return;h.innerHTML=(partial?`<div class="partial">${/…$/.test(partial)?esc(partial):'“'+esc(partial)+'”'}</div>`:'')+heard.slice(0,4).map((x,i)=>`<div class="hl${i===0?' latest':''}"><div class="res">${x.lines.map(l=>`<span class="${l.ok?'ok':'no'}">${l.ok?'✓':'✗'} ${esc(l.t)}</span>`).join('')}${x.alt?`<button class="altfix" data-act="alt-fix" data-i="${i}">Meant ${esc(x.alt.label)}?</button>`:''}</div><div class="src">Heard “${esc(x.text)}”${x.read?` · read as “${esc(x.read)}”`:''}</div></div>`).join('')}
 const smartOpts=()=>{const P=prefs();return {smart:P.smart,split:P.smartSplit,sound:P.smartSound}};
 function applyCmds(g,cmds){const lines=[],ids=[];
  for(const c of cmds){
@@ -877,14 +899,52 @@ function toggleMic(){
  const st=$('#vstate');if(st)delete st.dataset.msg;
  dict.start().catch(e=>{const c=String((e&&(e.code||e.message))||e);lastVErr='start: '+c;if(st){st.dataset.msg='1';st.textContent=c.includes('not_granted')?'Microphone access was declined — typing commands still works.':'Couldn’t start voice ('+c+'). Try again.'}});
 }
-function voiceHelp(){const g=G();openModal(`<h2>Voice &amp; typed commands</h2><div class="help">
- <p>Say or type <b>team, player, stat</b>. Each part is optional once it’s already selected, so after “us 23” you can just keep saying stats.</p>
- <ul><li><code>us, 23, steal</code> — your team, #23, steal</li><li><code>them number 4 three pointer</code> — opponent #4</li><li><code>Smith rebound</code> — by name (first or last)</li><li><code>23 assist 5 two pointer</code> — two stats in one breath</li><li><code>undo</code> — removes the last entry</li></ul>
- <p><b>Team words:</b> “us / we / our” or your team’s name · “them / opponent / they” or their name. A number not on the selected team is looked up on the other team.</p>
- <p><b>Stat words</b> (change these in Edit stats):</p><ul>${g.stats.map(s=>`<li><b>${esc(s.label)}</b>${s.words?' — '+esc(s.words):''}</li>`).join('')}</ul></div>
- <h3 style="margin-top:14px">Voice check</h3><p class="small" id="vdiag" style="background:var(--panel2);padding:8px 10px;border-radius:8px">Engine in use: <b>${{claude:'Claude dictation',web:'Browser speech recognition',local:'On-device AI (Whisper '+prefs().localModel+')',null:'None'}[engine()]}</b><br>Claude dictation: ${esc(dictState)}<br>Browser speech recognition: ${SR?'present':'not in this browser'}<br>Last voice error: ${esc(lastVErr)}<br>Browser: ${esc(navigator.userAgent.match(/(Edg|Chrome|Firefox|Safari|Claude)\/[\d.]+/g)?.join(' ')||navigator.userAgent.slice(0,80))}</p>
- <div class="md-foot"><button class="btn" data-act="copy-diag">Copy voice check</button><button class="btn primary" data-act="close">Got it</button></div>`,true)}
-
+function voiceHelp(){openGuide('g-voice')}
+function openGuide(sec){const g=G();const stats=g?g.stats:prefs()&&S.settings.stats;
+ const nav=[['g-overview','Overview'],['g-score','Tracking a game'],['g-voice','Voice & commands'],['g-stats','Stats & points'],['g-settings','Settings & layout'],['g-save','Saving & export']];
+ openModal(`<h2>Guide</h2><nav class="gnav">${nav.map(([id,l])=>`<button class="chipbtn" data-act="guide-go" data-v="${id}">${l}</button>`).join('')}</nav><div class="help guide">
+ <section id="g-overview"><h3>Overview</h3>
+  <p>Track every positive and negative play for both teams. Each stat is worth points — a steal is +2, a turnover −2 — and a player’s points add up to their total. The team total is the sum of its players. Scoring stats (2-pointers, 3-pointers, free throws) also add to the scoreboard.</p>
+  <ol><li><b>New game</b> — date, location, tags and format, then your roster, then the opponent’s (optional), then review and start.</li>
+  <li><b>Score tab</b> — log plays by voice or with buttons.</li>
+  <li><b>Stats &amp; charts tab</b> — the play-by-play log, a points chart and a full table.</li>
+  <li><b>☰ Menu → End game</b> when it’s over. Everything saves automatically along the way.</li></ol></section>
+ <section id="g-score"><h3>Tracking a game</h3>
+  <ul><li><b>Top bar:</b> the score (tap a team’s score to adjust it by hand), the period buttons, and ☰ Menu for Save, Export, Edit stats, Customize, this Guide and End game.</li>
+  <li><b>Voice / Buttons:</b> pick how you want to log. You can switch any time.</li>
+  <li><b>⌨ Type a command:</b> a drop-down for typing (or using your keyboard’s dictation mic). It understands the same commands as voice.</li>
+  <li><b>Team bar:</b> tap a team to log for it. Saying “us” or “them” switches it too.</li>
+  <li><b>Buttons mode:</b> tap a player, then tap stats. Each stat button shows that player’s count. <b>+ Player</b> adds a late arrival. <b>↶ Undo</b> removes the last entry.</li>
+  <li><b>Voice mode:</b> tap <b>Start voice</b> (or hold the mic in Hold-to-talk). The “Now on” bar shows who your next stat goes to. Each result shows <b>what was logged first</b>, then what was heard and how it was read. If it wasn’t sure, a <b>Meant …?</b> button swaps it in one tap. The big <b>↶ Undo</b> is beside the mic.</li>
+  <li><b>Stats &amp; charts:</b> <b>Log</b> (default) lists every entry — tap ↶ on any line to remove it. <b>Chart</b> shows each player’s negatives left and positives right. <b>Table</b> has every stat count and team totals. Switch teams at the top.</li></ul></section>
+ <section id="g-voice"><h3>Voice &amp; commands</h3>
+  <p>Say or type <b>team, player, stat</b>. Each part is optional once it’s selected, so after “us 23” you can keep saying stats.</p>
+  <ul><li><code>us, 23, steal</code> — your team, #23, steal</li><li><code>them number 4 three pointer</code> — opponent #4</li><li><code>Smith rebound</code> — by first or last name</li><li><code>23 assist 5 bucket</code> — two stats in one breath</li><li><code>undo</code> — removes the last entry</li></ul>
+  <p><b>Teams:</b> “us / we / our” or your team’s name · “them / they / opponent” or theirs. A number that isn’t on the selected team is looked up on the other one.</p>
+  <p><b>How it finds the stat:</b> it matches the stat’s name or any of its voice words, and the longest match wins — so “missed free throw” beats “free throw”. Plurals and small misspellings are fine.</p>
+  <p><b>Smart matching</b> (Customize) tries other readings of what was heard and keeps the one that fits your roster: “22 pointer” → #2, 2-pointer; “to” → 2; “is” → us; “bored” → board. When it changes something you’ll see “read as …”.</p>
+  <p><b>Tips:</b> numbers are more reliable than names · use stat words that don’t sound like numbers (“bucket”, “layup”, “trey”) · say “number” before a jersey to separate it · a headset mic helps a lot in a loud gym.</p>
+  <p><b>Stat words in this ${g?'game':'set'}</b> (change them in Edit stats):</p>
+  <table class="gt"><tbody>${(stats||[]).map(st=>`<tr><td><b>${esc(st.label)}</b></td><td>${esc(st.words||'—')}</td></tr>`).join('')}</tbody></table>
+  ${g?`<h3 style="margin-top:14px">Voice check</h3><p class="small" id="vdiag" style="background:var(--panel2);padding:8px 10px;border-radius:8px">Engine in use: <b>${{claude:'Claude dictation',web:'Browser speech recognition',local:'On-device AI (Whisper '+prefs().localModel+')',null:'None'}[engine()]}</b><br>Claude dictation: ${esc(dictState)}<br>Browser speech recognition: ${SR?'present':'not in this browser'}<br>Last voice error: ${esc(lastVErr)}<br>Browser: ${esc(navigator.userAgent.match(/(Edg|Chrome|Firefox|Safari|Claude)\/[\d.]+/g)?.join(' ')||navigator.userAgent.slice(0,80))}</p>`:''}</section>
+ <section id="g-stats"><h3>Stats &amp; points</h3>
+  <p>Every stat has a <b>name</b>, a <b>point value</b>, a <b>positive or negative</b> setting, optional <b>scoreboard points</b> (0–3) and optional <b>voice words</b>. Positive stats add their points to the player’s total and negative stats subtract them. Scoreboard points are separate: they only drive the game score at the top.</p>
+  <p><b>To edit:</b> ☰ Menu → <b>Edit stats</b> (or the Review step of New game). Rename a stat, change its points, flip Positive/Negative, set Scoreboard points, add voice words, reorder with ▲▼, delete with ×, or <b>+ Add stat</b>. <b>Reset to defaults</b> brings back the original list. Changes apply to the current game — past entries recalculate — and become the default for new games.</p></section>
+ <section id="g-settings"><h3>Settings &amp; layout</h3><p>Open <b>Customize</b> from ☰ Menu or the home screen. Changes show instantly.</p>
+  <ul><li><b>Theme</b> — match device, light or dark, plus high contrast.</li>
+  <li><b>Team colors</b> — presets or any color for each team. <b>Positive/negative colors</b> — green/red or color-blind-friendly blue/orange.</li>
+  <li><b>Buttons layout</b> — <b>Player list + buttons</b> puts players in a scrolling column on the left with stats beside it; <b>Players above buttons</b> shows players as tiles over a wider stat grid.</li>
+  <li><b>Button size</b> and <b>Text size</b> — compact, regular or large. <b>Show on buttons</b> — hide stat counts or player points for a cleaner screen.</li>
+  <li><b>Smart matching</b> — the mishearing fixes above, each with its own switch.</li>
+  <li><b>Voice</b> — <b>Browser voice works best</b>: it’s the fastest and most accurate when you have internet. <b>On-device AI</b> (Whisper) works with no internet and keeps audio on the device, but takes a few seconds to process each command. Download its model on Wi-Fi first; choose Fast or More accurate, and Hands-free or Hold to talk (best in a loud gym).</li>
+  <li><b>Auto-log when I pause</b> (in the Type a command drop-down) — logs typed or keyboard-dictated commands without pressing Log.</li></ul></section>
+ <section id="g-save"><h3>Saving &amp; export</h3>
+  <ul><li>Games save automatically in this browser on this device. ☰ Menu → <b>Save</b> saves right away; <b>End game</b> marks it final. Open, resume or delete games from the home screen; <b>Clear all data</b> is at the bottom there.</li>
+  <li>Rosters and tags are remembered, so your team loads automatically next game.</li>
+  <li>☰ Menu → <b>Export spreadsheet</b>: Excel (.xlsx) or OpenDocument (.ods) with one sheet per team, or a CSV per team. One row per entry: entry #, period, time, jersey, player, stat, stat points, type, scoreboard points and running team score.</li>
+  <li>Clearing your browser’s data erases saved games — export anything you want to keep.</li></ul></section>
+ </div><div class="md-foot">${g?'<button class="btn" data-act="copy-diag">Copy voice check</button>':''}<button class="btn primary" data-act="close">Done</button></div>`,true);
+ if(sec){const el=document.getElementById(sec);if(el)el.scrollIntoView({block:'start'})}}
 /* stat editor */
 function openEditor(){edTarget=view==='game'?G():draft;edDraft=clone(edTarget.stats);renderEditor()}
 function renderEditor(){
@@ -1069,6 +1129,8 @@ document.addEventListener('click',async ev=>{
  case 'ai-dl':loadModel();break;
  case 'alt-fix':useAlt(heard[+b.dataset.i]);break;
  case 'voice-help':voiceHelp();break;
+ case 'guide':openGuide();break;
+ case 'guide-go':{const el=document.getElementById(b.dataset.v);if(el)el.scrollIntoView({behavior:'smooth',block:'start'});break}
  case 'copy-diag':navigator.clipboard.writeText($('#vdiag').innerText).then(()=>toast('Voice check copied'),()=>toast('Couldn’t copy — select the text instead'));break;
  }
 });
@@ -1097,6 +1159,7 @@ document.addEventListener('keydown',ev=>{
  else if(id==='qa-name'||id==='qa-num'){ev.preventDefault();quickAdd()}
 });
 document.addEventListener('submit',ev=>{if(ev.target.id==='cmd-f'){ev.preventDefault();const i=$('#cmd');runCommand(i.value);i.value=''}});
+document.addEventListener('toggle',e=>{if(e.target&&e.target.id==='cmdbox')setPref('cmdOpen',e.target.open,false)},true);
 window.addEventListener('pagehide',flush);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)flush()});
 
