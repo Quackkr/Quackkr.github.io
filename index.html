@@ -254,6 +254,9 @@ body[data-blay=grid] .side .pl .no{grid-row:1/3;font-size:24px;min-width:0}
 body[data-blay=grid] .side .pl .pv{text-align:left}
 @media(max-width:600px){.bgrid{grid-template-columns:118px minmax(0,1fr);gap:8px}.side .pl{padding:4px 7px}.side .pl .pn{font-size:14px}.side .pl .pv{display:none}.side .tsw{font-size:16px;padding:0 6px}.bgrid .sbtn{padding:8px 9px}.bgrid .sbtn .sl{font-size:16px}}
 @media(max-width:600px){body[data-blay=grid]:not(.nopv) .side .pl .pv{display:block}body[data-blay=grid] .side .pl .pn{font-size:15px}body[data-blay=grid] .side .tsw{font-size:17px}}
+/* smart matching */
+.heard .rd{color:var(--ink2);font-size:13px;font-style:italic}
+.altfix{border:1px solid var(--line);background:var(--panel2);border-radius:8px;min-height:36px;padding:2px 10px;font-weight:700;font-size:14px}
 /* hold-to-talk */
 .mic.hold{touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 /* customization */
@@ -319,7 +322,7 @@ const DEF_STATS=[
 const DEF_TAGS=['Varsity','JV','Conference','Non-conference','Tournament'];
 
 /* ───────── personalization ───────── */
-const DEF_PREFS={theme:'auto',usColor:'',oppColor:'',pn:'gr',blay:'side',size:'m',text:'m',counts:true,pv:true,hc:false,autoLog:true,mode:'buttons',voiceEngine:'auto',localModel:'tiny',listenMode:'hands'};
+const DEF_PREFS={theme:'auto',usColor:'',oppColor:'',pn:'gr',blay:'side',size:'m',text:'m',counts:true,pv:true,hc:false,autoLog:true,mode:'buttons',voiceEngine:'auto',localModel:'tiny',listenMode:'hands',smart:true,smartSplit:true,smartSound:true,smartFix:true};
 const SWATCH=['#a86d00','#c8102e','#1d4ed8','#15803d','#6a34d6','#ea580c','#0f766e','#be185d','#111827','#6b7280'];
 const isHex=c=>/^#[0-9a-f]{6}$/i.test(c||'');
 const onColor=h=>{const n=parseInt(h.slice(1),16),r=n>>16&255,g=n>>8&255,b=n&255;return (0.299*r+0.587*g+0.114*b)/255>0.6?'#111':'#fff'};
@@ -363,6 +366,13 @@ function renderPrefs(){
   <div><h3>Show on buttons</h3>
    <label class="chk"><input type="checkbox" data-pref-bool="counts" ${p.counts?'checked':''}> Stat counts on stat buttons</label>
    <label class="chk"><input type="checkbox" data-pref-bool="pv" ${p.pv?'checked':''}> Points under each player’s name</label></div>
+ <div><h3>Smart matching</h3>
+  <label class="chk"><input type="checkbox" data-pref-bool="smart" ${p.smart?'checked':''}> Fix likely mishearings — try other readings of what was heard and keep the one that fits your roster and stats</label>
+  <div style="padding-left:32px;${p.smart?'':'opacity:.5'}">
+   <label class="chk"><input type="checkbox" data-pref-bool="smartSplit" ${p.smartSplit?'checked':''} ${p.smart?'':'disabled'}> Split merged numbers — “22 pointer” → #2, 2-pointer</label>
+   <label class="chk"><input type="checkbox" data-pref-bool="smartSound" ${p.smartSound?'checked':''} ${p.smart?'':'disabled'}> Sound-alike words — “to/too” → 2, “for” → 4, “is” → us, “bored” → board</label>
+   <label class="chk"><input type="checkbox" data-pref-bool="smartFix" ${p.smartFix?'checked':''} ${p.smart?'':'disabled'}> Offer a one-tap fix when it’s unsure</label></div>
+  <p class="hint">When it changes something, the heard list shows “read as …” so you can compare with it on and off. Applies to voice and typed commands.</p></div>
  <div><h3>Voice</h3>${seg('voiceEngine',[['auto','Browser / Claude voice'],['local','On-device AI']])}
   <p class="hint">On-device AI runs OpenAI’s Whisper speech model inside your browser. After a one-time download it works offline and your audio never leaves the device. Browser voice uses Apple’s, Google’s or Claude’s service.</p>
   ${p.voiceEngine==='local'?`<div style="margin-top:10px">${seg('localModel',[['tiny','Fast (~40 MB)'],['base','More accurate (~80 MB)']])}</div>
@@ -463,8 +473,9 @@ function lev(a,b){if(Math.abs(a.length-b.length)>1)return 2;const d=Array.from({
  for(let i=1;i<=a.length;i++)for(let j=1;j<=b.length;j++)d[i][j]=Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+(a[i-1]===b[j-1]?0:1));return d[a.length][b.length]}
 const tokEq=(a,b)=>a===b||(a.length>=4&&b.length>=4&&!STOP.has(a)&&lev(a,b)<=1);
 function matchAt(toks,i,ph,fuzzy){if(!ph.length||i+ph.length>toks.length)return false;for(let k=0;k<ph.length;k++){if(fuzzy?!tokEq(toks[i+k],ph[k]):toks[i+k]!==ph[k])return false}return true}
-function parse(g,text,ctxTeam,ctxPid){
- const toks=norm(text),cmds=[],notes=[];let team=ctxTeam,pid=ctxPid,teamSaid=false;const sides=['us','opp'];
+function parse(g,text,ctxTeam,ctxPid){return parseToks(g,norm(text),ctxTeam,ctxPid)}
+function parseToks(g,toks,ctxTeam,ctxPid){
+ const cmds=[],notes=[];let skipped=0,wasted=0,sel=false;let team=ctxTeam,pid=ctxPid,teamSaid=false;const sides=['us','opp'];
  const teamPh={us:['us','we','our','ours','my team','home team'].map(norm),opp:['them','they','their','opponent','opp','other team','visitor','away team'].map(norm)};
  for(const s of sides){const full=norm(g[s].name);if(full.length){teamPh[s].push(full);full.filter(t=>t.length>2&&!['the','high','school','team','academy'].includes(t)).forEach(t=>teamPh[s].push([t]))}}
  const statPh=g.stats.map(s=>({s,ph:[s.label,...String(s.words||'').split(',')].map(norm).filter(x=>x.length)}));
@@ -481,17 +492,44 @@ function parse(g,text,ctxTeam,ctxPid){
   for(const s of sides){if(teamSaid&&s!==team)continue;
    for(const r of g[s].roster){const nt=norm(r.name);const phs=[nt,...nt.filter(x=>x.length>=2&&!STOP.has(x)).map(x=>[x])];
     for(const p of phs){const ex=matchAt(toks,i,p,false);if(ex||matchAt(toks,i,p,true))consider('player',p.length,ex,{s,r},s===team?.05:0)}}}
-  if(!best){i++;continue}
+  if(!best){skipped++;i++;continue}
   i+=best.len;
   if(best.kind==='team'){team=best.val;teamSaid=true;pid=null}
   else if(best.kind==='num'){const n=normNum(best.val);let s=team,r=g[team].roster.find(x=>normNum(x.num)===n);
    if(!r&&!teamSaid){const o=team==='us'?'opp':'us';r=g[o].roster.find(x=>normNum(x.num)===n);if(r)s=o}
-   if(r){team=s;pid=r.id}else notes.push('No #'+best.val+' on '+g[team].name)}
-  else if(best.kind==='player'){team=best.val.s;pid=best.val.r.id}
+   if(r){team=s;pid=r.id;if(sel)wasted++;sel=true}else notes.push('No #'+best.val+' on '+g[team].name)}
+  else if(best.kind==='player'){team=best.val.s;pid=best.val.r.id;if(sel)wasted++;sel=true}
   else{let p=pid&&g[team].roster.find(x=>x.id===pid);if(!p&&g[team].roster.length===1)p=g[team].roster[0];
-   if(p){cmds.push({team,pid:p.id,stat:best.val});pid=p.id}else notes.push('Heard “'+best.val.label+'” but no player');teamSaid=false}
+   if(p){cmds.push({team,pid:p.id,stat:best.val});pid=p.id;sel=false}else notes.push('Heard “'+best.val.label+'” but no player');teamSaid=false}
  }
- return {cmds,notes,team,pid};
+ return {cmds,notes,team,pid,skipped,wasted};
+}
+/* smart matching: try alternate readings of what was heard, keep the one that makes sense */
+const SOUND={to:['2'],too:['2'],tu:['2'],for:['4'],fore:['4'],won:['1'],ate:['8'],tree:['3'],tin:['10'],
+ is:['us'],as:['us'],yes:['us'],u:['us'],use:['us'],bus:['us'],plus:['us'],then:['them'],den:['them'],dem:['them'],
+ steel:['steal'],still:['steal'],stil:['steal'],bored:['board'],bord:['board'],black:['block'],blog:['block'],
+ fowl:['foul'],fall:['foul'],fault:['foul'],tray:['trey'],assess:['assist'],turnout:['turnover'],layout:['layup']};
+function variants(toks,o){
+ let c=[{t:[],c:0}];
+ for(const tok of toks){
+  const alts=[{t:[tok],c:0}];
+  if(o.split&&/^\d{2,3}$/.test(tok)){alts.push({t:[tok[0],tok.slice(1)],c:1});if(tok.length===3)alts.push({t:[tok.slice(0,2),tok[2]],c:1})}
+  if(o.sound&&SOUND[tok])for(const a of SOUND[tok])alts.push({t:norm(a),c:1});
+  const nx=[];for(const x of c)for(const a of alts){if(x.c+a.c<=3)nx.push({t:x.t.concat(a.t),c:x.c+a.c})}
+  nx.sort((a,b)=>a.c-b.c);c=nx.slice(0,96);
+ }
+ return c;
+}
+const sig=r=>r.cmds.map(c=>c.undo?'undo':c.team+c.pid+c.stat.id).join('|');
+function scoreParse(r){let sc=0;for(const c of r.cmds)sc+=c.undo?3:10;return sc-4*r.notes.length-0.3*r.skipped-2*r.wasted-1*r.cost}
+function smartParse(g,text,team,pid,o){
+ const base=norm(text);
+ if(!o||!o.smart){const r=parseToks(g,base,team,pid);r.cost=0;r.toks=base;return {best:r,alt:null,changed:false}}
+ const rs=variants(base,o).map(v=>{const r=parseToks(g,v.t,team,pid);r.cost=v.c;r.toks=v.t;r.score=scoreParse(r);return r});
+ rs.sort((a,b)=>b.score-a.score||a.cost-b.cost);
+ const best=rs[0],bs=sig(best);
+ const alt=rs.find(r=>r!==best&&r.cmds.some(c=>!c.undo)&&sig(r)!==bs&&r.score>=best.score-1.5)||null;
+ return {best,alt,changed:best.cost>0};
 }
 /*END*/
 
@@ -501,7 +539,7 @@ function openModal(html,wide){if(!html.includes('<h2>Customize'))prefsOpen=false
 function closeModal(){prefsOpen=false;$('#ov').hidden=true;$('#md').innerHTML='';if(askRes){askRes(false);askRes=null}}
 function ask(title,body,ok,danger){return new Promise(res=>{openModal(`<h2>${esc(title)}</h2><p>${body}</p><div class="md-foot"><button class="btn" data-act="ask-no">Cancel</button><button class="btn ${danger?'danger-solid':'primary'}" data-act="ask-yes">${esc(ok)}</button></div>`);askRes=res})}
 let toastT=null,toastUndo=null;
-function toast(msg,undoFn){$('#toast-t').textContent=msg;const b=$('#toast-b');b.hidden=!undoFn;toastUndo=undoFn||null;$('#toast').classList.toggle('top',view==='game');$('#toast').hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>{$('#toast').hidden=true;toastUndo=null},undoFn?4500:2200)}
+function toast(msg,undoFn,label){$('#toast-t').textContent=msg;const b=$('#toast-b');b.hidden=!undoFn;b.textContent=label||'Undo';toastUndo=undoFn||null;$('#toast').classList.toggle('top',view==='game');$('#toast').hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>{$('#toast').hidden=true;toastUndo=null},undoFn?4500:2200)}
 $('#toast-b').addEventListener('click',()=>{if(toastUndo)toastUndo();$('#toast').hidden=true});
 
 /* ───────── routing ───────── */
@@ -694,23 +732,35 @@ function updateMic(){const m=$('#mic');if(!m)return;const en=engine(),hold=en===
  const st=$('#vstate');if(!st||st.dataset.msg)return;
  if(en==='local'){st.textContent=localStatus()+(hold?' Press and hold the mic while you speak.':listening?' Say: team, player, stat — e.g. “us, 23, steal”.':' Voice keeps listening until you stop it.');return}
  st.textContent=listening?'Say: team, player, stat — e.g. “us, 23, steal”. Keep going; no need to tap again.':en?'Voice keeps listening until you stop it.'+(en==='web'?' (Browser speech recognition)':''):'No built-in voice here — tap your keyboard’s mic in the command box; auto-log handles the rest.'}
-function renderHeard(){const h=$('#heard');if(!h)return;h.innerHTML=(partial?`<div class="partial">“${esc(partial)}”</div>`:'')+heard.slice(0,4).map(x=>`<div class="hl"><span class="q">“${esc(x.text)}”</span>${x.lines.map(l=>`<span class="${l.ok?'ok':'no'}">${l.ok?'✓':'✗'} ${esc(l.t)}</span>`).join('')}</div>`).join('')}
+function renderHeard(){const h=$('#heard');if(!h)return;h.innerHTML=(partial?`<div class="partial">“${esc(partial)}”</div>`:'')+heard.slice(0,4).map((x,i)=>`<div class="hl"><span class="q">“${esc(x.text)}”</span>${x.read?`<span class="rd">read as “${esc(x.read)}”</span>`:''}${x.lines.map(l=>`<span class="${l.ok?'ok':'no'}">${l.ok?'✓':'✗'} ${esc(l.t)}</span>`).join('')}${x.alt?`<button class="altfix" data-act="alt-fix" data-i="${i}">Meant ${esc(x.alt.label)}?</button>`:''}</div>`).join('')}
+const smartOpts=()=>{const P=prefs();return {smart:P.smart,split:P.smartSplit,sound:P.smartSound}};
+function applyCmds(g,cmds){const lines=[],ids=[];
+ for(const c of cmds){
+  if(c.undo){const e=g.events[g.events.length-1];if(e){g.events.pop();touch(g.id);lines.push({ok:1,t:'Undid '+evText(g,e)})}else lines.push({t:'Nothing to undo'});continue}
+  const e=logStat(c.team,c.pid,c.stat.id);if(e){ids.push(e.id);lines.push({ok:1,t:evText(g,e)})}}
+ return {lines,ids}}
 function runCommand(text,quiet){
  const g=G();if(!g||!text.trim())return;
- const r=parse(g,text,g.ui.team,g.ui.player),lines=[];
+ const x=smartParse(g,text,g.ui.team,g.ui.player,smartOpts()),r=x.best;
  if(quiet&&!r.cmds.length&&!r.notes.length&&r.team===g.ui.team&&(r.pid||null)===(g.ui.player||null))return;
- for(const c of r.cmds){
-  if(c.undo){const e=g.events[g.events.length-1];if(e){g.events.pop();touch(g.id);lines.push({ok:1,t:'Undid '+evText(g,e)})}else lines.push({t:'Nothing to undo'});continue}
-  const e=logStat(c.team,c.pid,c.stat.id);if(e)lines.push({ok:1,t:evText(g,e)});
- }
+ const {lines,ids}=applyCmds(g,r.cmds);
  r.notes.forEach(n=>lines.push({t:n}));
  const prevTeam=g.ui.team;g.ui.team=r.team;if(r.pid&&findP(g,r.team,r.pid))g.ui.player=r.pid;else if(r.team!==prevTeam)g.ui.player=null;
  resTeam=r.team;
  if(!lines.length){const p=findP(g,g.ui.team,g.ui.player);lines.push(p?{ok:1,t:'Selected '+pName(p)}:{t:'No stat recognized'})}
- heard.unshift({text,lines});heard=heard.slice(0,6);partial='';
- if(prefs().mode!=='voice'&&lines.some(l=>l.ok))toast(lines.filter(l=>l.ok).map(l=>l.t).join(' · '));
+ const entry={text,lines,ids,read:x.changed?r.toks.join(' '):'',alt:null};
+ if(x.alt&&prefs().smartFix&&ids.length)entry.alt={cmds:x.alt.cmds,team:x.alt.team,pid:x.alt.pid,
+  label:x.alt.cmds.filter(c=>!c.undo).map(c=>pName(findP(g,c.team,c.pid))+' · '+c.stat.label).join(', ')};
+ heard.unshift(entry);heard=heard.slice(0,6);partial='';
+ if(prefs().mode!=='voice'&&lines.some(l=>l.ok)){const msg=lines.filter(l=>l.ok).map(l=>l.t).join(' · ');
+  if(entry.alt)toast(msg,()=>useAlt(entry),'Meant '+entry.alt.label+'?');else toast(msg)}
  touch(g.id);renderGameParts();renderHeard();
 }
+function useAlt(entry){const g=G();if(!g||!entry||!entry.alt)return;
+ for(const id of entry.ids){const i=g.events.findIndex(e=>e.id===id);if(i>=0)g.events.splice(i,1)}
+ const res=applyCmds(g,entry.alt.cmds);entry.lines=res.lines;entry.ids=res.ids;entry.read=(entry.read?entry.read+' → ':'')+'switched by you';
+ g.ui.team=entry.alt.team;if(entry.alt.pid)g.ui.player=entry.alt.pid;resTeam=g.ui.team;entry.alt=null;
+ touch(g.id);renderGameParts();renderHeard();toast('Switched to '+res.lines.map(l=>l.t).join(' · '))}
 async function initDict(){
  if(window.claude&&window.claude.use){try{dict=await claude.use('dictation');dictState=dict?'available':'not offered to this page'}catch(e){dict=null;dictState='error: '+String((e&&(e.code||e.message))||e)}}
  else dictState='Claude runtime not present (plain HTML file)';
@@ -1012,6 +1062,7 @@ document.addEventListener('click',async ev=>{
  case 'mode':setPref('mode',b.dataset.v,false);$('#mode-voice').hidden=b.dataset.v!=='voice';$('#mode-buttons').hidden=b.dataset.v!=='buttons';document.querySelectorAll('.modesw button').forEach(x=>x.classList.toggle('on',x.dataset.v===b.dataset.v));break;
  case 'mic':toggleMic();break;
  case 'ai-dl':loadModel();break;
+ case 'alt-fix':useAlt(heard[+b.dataset.i]);break;
  case 'voice-help':voiceHelp();break;
  case 'copy-diag':navigator.clipboard.writeText($('#vdiag').innerText).then(()=>toast('Voice check copied'),()=>toast('Couldn’t copy — select the text instead'));break;
  }
@@ -1021,14 +1072,14 @@ document.addEventListener('input',ev=>{
  const t=ev.target;
  if(t.dataset.prefColor){if(isHex(t.value))setPref(t.dataset.prefColor,t.value,false);return}
  if(t.id==='cmd'){clearTimeout(autoT);if(!prefs().autoLog||!G())return;
-  autoT=setTimeout(()=>{const i=$('#cmd'),g=G();if(!i||!g||!i.value.trim())return;const r=parse(g,i.value,g.ui.team,g.ui.player);if(r.cmds.length){runCommand(i.value);i.value=''}},1300);return}
+  autoT=setTimeout(()=>{const i=$('#cmd'),g=G();if(!i||!g||!i.value.trim())return;const r=smartParse(g,i.value,g.ui.team,g.ui.player,smartOpts()).best;if(r.cmds.length){runCommand(i.value);i.value=''}},1300);return}
  if(t.dataset.ed!==undefined&&edDraft){const s=edDraft[+t.dataset.i];const k=t.dataset.ed;s[k]=k==='val'?t.value:k==='score'?+t.value:t.value;return}
  if(t.dataset.f&&draft){const f=t.dataset.f;if(f==='usname')draft.us.name=t.value;else if(f==='oppname')draft.opp.name=t.value;else draft[f]=t.value;return}
  if(t.dataset.roster&&draft){draft[t.dataset.roster].roster[+t.dataset.i][t.dataset.k]=t.value}
 });
 document.addEventListener('change',ev=>{
  const t=ev.target;
- if(t.dataset.prefBool){setPref(t.dataset.prefBool,t.checked,false);return}
+ if(t.dataset.prefBool){setPref(t.dataset.prefBool,t.checked,t.dataset.prefBool==='smart');return}
  if(t.dataset.prefColor){if(isHex(t.value))setPref(t.dataset.prefColor,t.value);return}
  if(t.id==='tag-sel'&&t.value){draft.tags.push(t.value);renderSetup()}
  if(t.id==='load'&&t.value){const tm=S.settings.teams[t.value];const side=t.dataset.side;if(tm){draft[side].name=tm.name;draft[side].roster=tm.roster.map(p=>({id:'p'+uid(),num:p.num,name:p.name}))}setupErr='';renderSetup()}
