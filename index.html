@@ -400,9 +400,9 @@ function renderPrefs(){
   <p class="hint">When it changes something, the heard list shows “read as …” so you can compare with it on and off. Applies to voice and typed commands.</p></div>
  <div><h3>Voice</h3>${seg('voiceEngine',[['auto','Browser / Claude voice'],['local','On-device AI']])}
   <p class="hint">Browser voice works best — fastest and most accurate when you have internet. On-device AI (OpenAI’s Whisper) works with no internet and keeps audio on the device, but takes a few seconds to process each command.</p>
+  <div style="margin-top:10px"><span class="flabel">Microphone</span>${seg('listenMode',[['hands','Tap to start / stop'],['hold','Push to talk (hold)']])}</div>
+  <p class="hint"><b>Tap to start / stop</b> keeps listening until you tap again — logging each phrase when you pause. <b>Push to talk</b> only listens while you hold the mic and logs when you let go, so crowd noise between commands is ignored — best in a loud gym. Works with both voice options.</p>
   ${p.voiceEngine==='local'?`<div style="margin-top:10px">${seg('localModel',[['tiny','Fast (~40 MB)'],['base','More accurate (~80 MB)']])}</div>
-  <div style="margin-top:10px">${seg('listenMode',[['hands','Hands-free'],['hold','Hold to talk']])}</div>
-  <p class="hint">Hold to talk only listens while you press the mic, so crowd noise between commands is ignored — best in a loud gym.</p>
   <div class="row" style="margin-top:8px"><button class="btn" data-act="ai-dl">Download model now</button><span class="small muted" id="ai-dl">${esc(localStatus())}</span></div>
   <p class="hint">Download on Wi-Fi before the game. It stays saved in this browser.</p>`:''}</div>
  </div>
@@ -742,21 +742,25 @@ const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 const engine=()=>prefs().voiceEngine==='local'?'local':dict?'claude':SR?'web':null;
 function vmsg(t){const st=$('#vstate');if(!st)return;if(t){st.dataset.msg='1';st.textContent=t}else delete st.dataset.msg}
 function stopVoice(){if(dict&&listening)dict.stop().catch(()=>{});if(rec){recWant=false;try{rec.stop()}catch(e){}}stopLocal()}
-function startWeb(){
+let webHold=false,webInterim='',webFinal=false;
+function startWeb(hold){
+ webHold=!!hold;webInterim='';webFinal=false;
  rec=new SR();rec.continuous=true;rec.interimResults=true;rec.lang=navigator.language||'en-US';
  rec.onstart=()=>{listening=true;updateMic()};
- rec.onresult=e=>{let interim='';for(let i=e.resultIndex;i<e.results.length;i++){const r=e.results[i];if(r.isFinal){partial='';if(view==='game')runCommand(r[0].transcript)}else interim+=r[0].transcript}partial=interim;renderHeard()};
- rec.onerror=e=>{lastVErr='browser speech: '+e.error;if(['not-allowed','service-not-allowed','audio-capture'].includes(e.error)){recWant=false;vmsg('This browser won’t give the page the microphone here. Use Chrome or Edge, or tap your keyboard’s mic in the command box — auto-log picks it up.')}else if(e.error==='network'){recWant=false;vmsg('Speech recognition needs an internet connection.')}};
- rec.onend=()=>{if(recWant&&view==='game'){try{rec.start();return}catch(e){}}recWant=false;listening=false;partial='';updateMic();renderHeard()};
- recWant=true;vmsg('');
+ rec.onresult=e=>{let interim='';for(let i=e.resultIndex;i<e.results.length;i++){const r=e.results[i];if(r.isFinal){partial='';webFinal=true;webInterim='';if(view==='game')runCommand(r[0].transcript)}else interim+=r[0].transcript}partial=interim;webInterim=interim;renderHeard()};
+ rec.onerror=e=>{lastVErr='browser speech: '+e.error;if(['not-allowed','service-not-allowed','audio-capture'].includes(e.error)){recWant=false;vmsg(webHold?'The browser didn’t allow the microphone. Tap the mic once to allow it, then hold to talk.':'This browser won’t give the page the microphone here. Use Chrome or Edge, or tap your keyboard’s mic in the command box — auto-log picks it up.')}else if(e.error==='network'){recWant=false;vmsg('Speech recognition needs an internet connection.')}};
+ rec.onend=()=>{if(recWant&&view==='game'){try{rec.start();return}catch(e){}}
+  if(webHold&&webInterim.trim()&&view==='game'){const t=webInterim;webInterim='';partial='';runCommand(t)}
+  recWant=false;listening=false;partial='';updateMic();renderHeard()};
+ recWant=!hold;vmsg('');
  try{rec.start()}catch(e){recWant=false;vmsg('Couldn’t start voice. Try again.')}
 }
-function updateMic(){const m=$('#mic');if(!m)return;const en=engine(),hold=en==='local'&&prefs().listenMode==='hold';m.hidden=!en;
+function updateMic(){const m=$('#mic');if(!m)return;const en=engine(),hold=!!en&&prefs().listenMode==='hold';m.hidden=!en;
  m.classList.toggle('on',hold?holding:listening);m.classList.toggle('hold',hold);
  $('#mic-l').innerHTML=hold?(holding?'<span class="dot"></span> Listening — release to log':'Hold to talk'):listening?'<span class="dot"></span> Listening — tap to stop':'Start voice';
  const st=$('#vstate');if(!st||st.dataset.msg)return;
  if(en==='local'){st.textContent=localStatus()+(hold?' Press and hold the mic while you speak.':listening?' Say: team, player, stat — e.g. “us, 23, steal”.':' Voice keeps listening until you stop it.');return}
- st.textContent=listening?'Say: team, player, stat — e.g. “us, 23, steal”. Keep going; no need to tap again.':en?'Voice keeps listening until you stop it.'+(en==='web'?' (Browser speech recognition)':''):'No built-in voice here — tap your keyboard’s mic in the command box; auto-log handles the rest.'}
+ st.textContent=hold?'Push to talk: hold the mic while you speak, let go to log.'+(en==='web'?' (Browser speech recognition)':''):listening?'Say: team, player, stat — e.g. “us, 23, steal”. Keep going; no need to tap again.':en?'Voice keeps listening until you stop it.'+(en==='web'?' (Browser speech recognition)':''):'No built-in voice here — tap your keyboard’s mic in the command box; auto-log handles the rest.'}
 function renderHeard(){const h=$('#heard');if(!h)return;h.innerHTML=(partial?`<div class="partial">${/…$/.test(partial)?esc(partial):'“'+esc(partial)+'”'}</div>`:'')+heard.slice(0,4).map((x,i)=>`<div class="hl${i===0?' latest':''}"><div class="res">${x.lines.map(l=>`<span class="${l.ok?'ok':'no'}">${l.ok?'✓':'✗'} ${esc(l.t)}</span>`).join('')}${x.alt?`<button class="altfix" data-act="alt-fix" data-i="${i}">Meant ${esc(x.alt.label)}?</button>`:''}</div><div class="src">Heard “${esc(x.text)}”${x.read?` · read as “${esc(x.read)}”`:''}</div></div>`).join('')}
 const smartOpts=()=>{const P=prefs();return {smart:P.smart,split:P.smartSplit,sound:P.smartSound}};
 function applyCmds(g,cmds){const lines=[],ids=[];
@@ -885,13 +889,26 @@ function openMic(onReady){
 function closeMic(){try{proc&&proc.disconnect();srcNode&&srcNode.disconnect()}catch(e){}if(micStream)micStream.getTracks().forEach(t=>t.stop());micStream=null;proc=null;srcNode=null}
 function startLocal(){vmsg('');loadModel();openMic(()=>{listening=true;V.on=false;V.pre=[];updateMic()});listening=true;updateMic()}
 function stopLocal(){listening=false;holding=false;V.on=false;V.buf=[];closeMic();if(partial==='Listening…')partial='';updateMic();renderHeard()}
-function holdStart(){vmsg('');loadModel();holding=true;V.buf=[];partial='Listening…';renderHeard();updateMic();openMic()}
-function holdEnd(){if(!holding)return;holding=false;const b=V.buf;V.buf=[];partial='';updateMic();if(b.length)sendUtterance(b);else renderHeard()}
-document.addEventListener('pointerdown',e=>{const m=e.target.closest('#mic');if(!m||engine()!=='local'||prefs().listenMode!=='hold')return;e.preventDefault();try{m.setPointerCapture(e.pointerId)}catch(_){}holdStart()});
+function holdStart(){const en=engine();if(!en)return;vmsg('');holding=true;
+ if(en==='local'){loadModel();V.buf=[];partial='Listening…';renderHeard();updateMic();openMic();return}
+ updateMic();
+ if(en==='web'){if(rec){recWant=false;try{rec.abort()}catch(_){}}startWeb(true);return}
+ dict.start().catch(e=>{holding=false;const c=String((e&&(e.code||e.message))||e);lastVErr='start: '+c;vmsg(c.includes('not_granted')?'Microphone access was declined — typing commands still works.':'Couldn’t start voice ('+c+'). Try again.');updateMic()});
+}
+function holdEnd(){if(!holding)return;holding=false;const en=engine();
+ if(en==='local'){const b=V.buf;V.buf=[];partial='';updateMic();if(b.length)sendUtterance(b);else renderHeard();return}
+ updateMic();
+ if(en==='web'){if(rec)try{rec.stop()}catch(_){}return}
+ if(dict)dict.stop().catch(()=>{});
+}
+/* iPad: audio can only start after a tap, so wake it on any tap while on-device AI is in use */
+['click','touchend'].forEach(t=>document.addEventListener(t,()=>{if(view!=='game'||engine()!=='local')return;try{if(!ac){const AC=window.AudioContext||window.webkitAudioContext;ac=new AC()}if(ac.state==='suspended')ac.resume()}catch(_){}},true));
+document.addEventListener('pointerdown',e=>{const m=e.target.closest('#mic');if(!m||!engine()||prefs().listenMode!=='hold')return;e.preventDefault();try{m.setPointerCapture(e.pointerId)}catch(_){}holdStart()});
 ['pointerup','pointercancel'].forEach(t=>document.addEventListener(t,()=>{if(holding)holdEnd()}));
 document.addEventListener('contextmenu',e=>{if(e.target.closest('#mic'))e.preventDefault()});
 function toggleMic(){
- if(engine()==='local'){if(prefs().listenMode==='hold')return;if(listening)stopLocal();else startLocal();return}
+ if(prefs().listenMode==='hold')return;
+ if(engine()==='local'){if(listening)stopLocal();else startLocal();return}
  if(!dict){if(!SR)return;if(listening||recWant){recWant=false;try{rec.stop()}catch(e){}}else startWeb();return}
  if(listening){dict.stop().catch(()=>{});return}
  const st=$('#vstate');if(st)delete st.dataset.msg;
@@ -913,7 +930,7 @@ function openGuide(sec){const g=G();const stats=g?g.stats:prefs()&&S.settings.st
   <li><b>⌨ Type a command:</b> a drop-down for typing (or using your keyboard’s dictation mic). It understands the same commands as voice.</li>
   <li><b>Team bar:</b> tap a team to log for it. Saying “us” or “them” switches it too.</li>
   <li><b>Buttons mode:</b> tap a player, then tap stats. Each stat button shows that player’s count. <b>+ Player</b> adds a late arrival. <b>↶ Undo</b> removes the last entry.</li>
-  <li><b>Voice mode:</b> tap <b>Start voice</b> (or hold the mic in Hold-to-talk). The “Now on” bar shows who your next stat goes to. Each result shows <b>what was logged first</b>, then what was heard and how it was read. If it wasn’t sure, a <b>Meant …?</b> button swaps it in one tap. The big <b>↶ Undo</b> is beside the mic.</li>
+  <li><b>Voice mode:</b> tap <b>Start voice</b> (or press and hold the mic if Microphone is set to Push to talk). The “Now on” bar shows who your next stat goes to. Each result shows <b>what was logged first</b>, then what was heard and how it was read. If it wasn’t sure, a <b>Meant …?</b> button swaps it in one tap. The big <b>↶ Undo</b> is beside the mic.</li>
   <li><b>Stats &amp; charts:</b> <b>Log</b> (default) lists every entry — tap ↶ on any line to remove it. <b>Chart</b> shows each player’s negatives left and positives right. <b>Table</b> has every stat count and team totals. Switch teams at the top.</li></ul></section>
  <section id="g-voice"><h3>Voice &amp; commands</h3>
   <p>Say or type <b>team, player, stat</b>. Each part is optional once it’s selected, so after “us 23” you can keep saying stats.</p>
@@ -934,7 +951,8 @@ function openGuide(sec){const g=G();const stats=g?g.stats:prefs()&&S.settings.st
   <li><b>Buttons layout</b> — <b>Player list + buttons</b> puts players in a scrolling column on the left with stats beside it; <b>Players above buttons</b> shows players as tiles over a wider stat grid.</li>
   <li><b>Button size</b> and <b>Text size</b> — compact, regular or large. <b>Show on buttons</b> — hide stat counts or player points for a cleaner screen.</li>
   <li><b>Smart matching</b> — the mishearing fixes above, each with its own switch.</li>
-  <li><b>Voice</b> — <b>Browser voice works best</b>: it’s the fastest and most accurate when you have internet. <b>On-device AI</b> (Whisper) works with no internet and keeps audio on the device, but takes a few seconds to process each command. Download its model on Wi-Fi first; choose Fast or More accurate, and Hands-free or Hold to talk (best in a loud gym).</li>
+  <li><b>Voice</b> — <b>Browser voice works best</b>: it’s the fastest and most accurate when you have internet. <b>On-device AI</b> (Whisper) works with no internet and keeps audio on the device, but takes a few seconds to process each command. Download its model on Wi-Fi first and choose Fast or More accurate.</li>
+  <li><b>Microphone</b> — <b>Tap to start / stop</b> keeps listening until you tap again; <b>Push to talk</b> listens only while you hold the mic and logs when you let go (best in a loud gym). Works with browser voice and on-device AI.</li>
   <li><b>Auto-log when I pause</b> (in the Type a command drop-down) — logs typed or keyboard-dictated commands without pressing Log.</li></ul></section>
  <section id="g-save"><h3>Saving &amp; export</h3>
   <ul><li>Games save automatically in this browser on this device. ☰ Menu → <b>Save</b> saves right away; <b>End game</b> marks it final. Open, resume or delete games from the home screen; <b>Clear all data</b> is at the bottom there.</li>
